@@ -6,10 +6,10 @@ Manifest V3, vanilla JavaScript, no build step, no servers, no telemetry. MIT li
 ## Install
 
 ### Chrome, Brave, Edge, Opera, Vivaldi, Arc (version 121+)
-1. Unzip the download (keep the folder; the browser loads it from there).
+1. Download or clone the repository (keep the folder; the browser loads it from there).
 2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`, ...).
 3. Turn on **Developer mode**.
-4. Click **Load unpacked** and select the folder that contains `manifest.json`.
+4. Click **Load unpacked** and select the `extension` folder (the one with `manifest.json`).
 5. Pin TabLock Shield to the toolbar. Reload tabs that were already open.
 
 ### Firefox (version 128+)
@@ -63,15 +63,23 @@ regex rules, JSON profiles.
 
 ## Layout
 ```
-manifest.json
-main/        MAIN-world interceptors (document_start)
-content/     isolated-world bridge, overlays, X-Ray, toasts
-background/  state, policy distribution, tab killer, network rules, actions, messages
-shared/      API compat, domains, policy, storage, constants
-ui/          popup, options dashboard, blocked page
-rules/       static declarativeNetRequest lists
-icons/
+extension/     the extension itself: load this folder in the browser
+  manifest.json
+  main/        MAIN-world interceptors (document_start)
+  content/     isolated-world bridge, overlays, X-Ray, toasts
+  background/  state, policy distribution, tab killer, network rules, actions, messages
+  shared/      API compat, domains, policy, storage, constants
+  ui/          popup, options dashboard, blocked page
+  rules/       static declarativeNetRequest lists
+  icons/
+scripts/       regenerate the icons, domain suffixes and popup list
+tests/         unit and real-browser tests
 ```
+The paths in the table under "How it protects" are inside `extension/`.
+
+## Tests
+`npm test` runs the unit tests. `npm run test:browser` (Edge, or set `BROWSER_PATH` for Chrome or
+Brave) and `npm run test:firefox` run the extension in a real browser. Node 22+, nothing to install.
 
 ## Known limits
 - Scripts cannot override `location`. Same-tab redirects are cancelled with the Navigation API
@@ -110,7 +118,7 @@ Settings and history are stored only in `storage.local`. The extension makes no 
 ## License
 MIT. Copyright (c) 2026 TabLock Shield contributors.
 
-`main/popup-list.js` and `rules/popup-list.json` are generated from [EasyList](https://easylist.to/)
+`extension/main/popup-list.js` and `extension/rules/popup-list.json` are generated from [EasyList](https://easylist.to/)
 by The EasyList authors and are licensed
 [CC BY-SA 3.0](https://easylist.to/pages/licence.html) instead. Regenerate them with
 `node scripts/make-popup-list.mjs`.

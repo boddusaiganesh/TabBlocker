@@ -61,7 +61,6 @@ export function mountPopup(root, bridge) {
       bridge.close?.(); // the picker needs the page
     }
   }, el('b', {}, 'Hide element'), el('small', { class: 'muted' }, 'Click it on the page'));
-  pick.hidden = !bridge.close; // the website demo has no page to pick from
   const nuke = el('button', { type: 'button', class: 'nuke', hidden: true, onclick: () => act({ type: 'ui:nuke' }) }, 'Nuke all highlighted overlays');
 
   const stat = (label) => {

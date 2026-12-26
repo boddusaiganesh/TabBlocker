@@ -22,7 +22,7 @@ Reviewed, fixed and extended 26 December 2026.
 
 - For Chrome or Brave, set `BROWSER_PATH` to the browser before `npm run test:browser`.
 - Shortcuts were pressed in visible Edge, Chrome and Brave windows, using key events sent by the test tool rather than a physical keyboard.
-- The website type-checks and builds.
+- The project's website was removed afterwards; mentions of it below are history.
 - The popup, Protection and Sites screens were checked by screenshot.
 - The Firefox tests do not cover first run, restart, X-Ray, backdrops, leave-page dialogs, the blocked page, feed buttons, grouping, the element picker, import/export or shortcuts.
 - Chrome does not load unpacked extensions from the command line, so the tests load it through the debugging protocol, including after the restart. Settings survived; a hand-loaded install surviving a restart was not checked there.

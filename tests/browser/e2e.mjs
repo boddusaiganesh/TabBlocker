@@ -357,7 +357,7 @@ async function backup() {
   const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/ui/options/options.html#backup` });
   await sleep(900);
   const session = await attach(targetId);
-  await evaluate(session, "[...document.querySelectorAll('button')].find(b=>b.textContent==='Download .json').click()");
+  await evaluate(session, "document.getElementById('export').click()");
   const file = path.join(downloads, 'tablock-shield-profile.json');
   for (let i = 0; i < 40 && !fs.existsSync(file); i++) await sleep(100);
   const profileData = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
@@ -380,6 +380,102 @@ async function backup() {
   const refusal = await choose(junk);
   report(refusal.startsWith('Import failed') && (await read()) === restored, 'import refuses a foreign file', refusal);
   await send('Target.closeTarget', { targetId });
+}
+
+// The popup and settings pages, driven through their own buttons. Any script error fails.
+async function screens() {
+  const errorsFrom = () => events.filter((e) => e.method === 'Runtime.exceptionThrown').map((e) => e.params.exceptionDetails.exception?.description);
+  const store = (value) => evaluate(control, `chrome.storage.local.set(${JSON.stringify(value)})`);
+  const stored = (key) => evaluate(control, `chrome.storage.local.get('${key}').then(d=>d.${key})`);
+  const now = Date.now();
+  const history = Array.from({ length: 60 }, (_, i) => ({ id: 'h' + i, url: `https://ads.test/${i}`, method: i % 2 ? 'window.open' : 'redirect', site: i % 3 ? 'one.test' : 'two.test', time: now - i * 60000 }));
+  await store({ settings: {}, lists: {}, history });
+  events = [];
+
+  const open = async (url) => {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const session = await attach(targetId);
+    await send('Page.navigate', { url }, session);
+    await sleep(1100);
+    const page = (code) => evaluate(session, `(async () => { const $ = (s) => document.querySelector(s); const wait = () => new Promise((r) => setTimeout(r, 500));
+      const button = (text, root = document) => [...root.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(text)); ${code} })()`);
+    return { page, session, targetId };
+  };
+  const extensionPage = (path) => `chrome-extension://${extId}/ui/${path}`;
+
+  // A tab with something blocked on it, for the popup to describe.
+  const web = await open(u('site', '/open'));
+  await send('Page.bringToFront', {}, web.session);
+  await click(web.session);
+  await sleep(900);
+  const tabId = await evaluate(control, `chrome.tabs.query({url:'http://site.test/*'}).then(t=>t.at(-1)?.id)`);
+
+  const popup = await open(extensionPage('popup/popup.html?tab=' + tabId));
+  const mode = () => ask({ type: 'ui:state', tabId }).then((s) => `${s.mode}/${s.reason}`);
+  const press = async (code) => { await popup.page(code + '; await wait();'); await send('Page.bringToFront', {}, popup.session); };
+  report(await popup.page(`return $('[data-mode=watch]').getAttribute('aria-pressed') === 'true' && $('.feed li') !== null`), 'popup shows Guard and the blocked item', '');
+  await press(`$('[data-mode=off]').click()`);
+  report((await mode()) === 'off/allowed', 'popup Off pauses the site', await mode());
+  await press(`$('[data-mode=watch]').click()`);
+  report((await mode()).startsWith('watch/'), 'popup Guard resumes it', await mode());
+  await press(`$('[data-mode=lock]').click()`);
+  report((await mode()) === 'lock/tab', 'popup Lockdown locks the tab', await mode());
+  await press(`$('[data-scope=site]').click()`);
+  report((await stored('lists')).locked[0]?.domain === 'site.test', 'popup "Always on this site" saves it', JSON.stringify((await stored('lists')).locked));
+  await press(`$('.lock-opts .switch').click()`);
+  report((await stored('lists')).locked[0]?.domainLock === true, 'popup redirect switch sets domain lock', JSON.stringify((await stored('lists')).locked));
+  await press(`$('[data-mode=watch]').click()`);
+  report((await mode()) === 'watch/unlocked', 'popup Guard unlocks an always-locked site for this tab', await mode());
+  await press(`$('.feed .more').click(); button('Always block', $('.menu')).click()`);
+  report((await stored('lists')).blocked.length === 1, 'popup menu "Always block" saves it', JSON.stringify((await stored('lists')).blocked));
+  await press(`$('.pop-head [aria-label^="Turn TabLock off"]').click()`);
+  report((await stored('settings')).enabled === false && await popup.page(`return $('[data-mode=lock]').disabled && !!button('Turn on')`), 'popup power button turns everything off', '');
+  await press(`button('Turn on').click()`);
+  report((await stored('settings')).enabled === true, 'popup "Turn on" brings it back', '');
+  await send('Target.closeTarget', { targetId: popup.targetId });
+  await send('Target.closeTarget', { targetId: web.targetId });
+
+  await store({ settings: {}, lists: {}, history });
+  const app = await open(extensionPage('options/options.html#activity'));
+  const range = () => app.page(`return $('.pager .range').textContent`);
+  report((await range()) === '1–25 of 60 entries', 'activity is paged', await range());
+  await app.page(`$('.page[aria-label="Next page"]').click()`);
+  report((await range()) === '26–50 of 60 entries', 'activity goes to the next page', await range());
+  await app.page(`const i = $('input[type=search]'); i.value = 'two.test'; i.dispatchEvent(new Event('input'))`);
+  report((await range()) === '20 entries', 'activity search filters from page 1', await range());
+
+  await app.page(`location.hash = 'sites'; await wait(); const i = $('[aria-label="Site to add"]'); i.value = 'https://www.example.com/x'; i.form.requestSubmit(); await wait();`);
+  report((await stored('lists')).locked[0]?.domain === 'example.com', 'sites page adds a rule', JSON.stringify((await stored('lists')).locked));
+  await app.page(`const s = $('tbody select'); s.value = 'blocked'; s.dispatchEvent(new Event('change')); await wait();`);
+  let lists = await stored('lists');
+  report(lists.locked.length === 0 && lists.blocked[0] === 'example.com', 'changing the rule moves the site', JSON.stringify([lists.locked, lists.blocked]));
+  await app.page(`$('tbody [aria-label^=Remove]').click(); await wait();`);
+  report((await stored('lists')).blocked.length === 0, 'sites page removes a rule', '');
+  await app.page(`button('Undo').click(); await wait();`);
+  report((await stored('lists')).blocked[0] === 'example.com', 'Undo restores it', '');
+
+  await app.page(`location.hash = 'protection'; await wait(); $('[aria-label="Guard the clipboard"]').click(); document.querySelectorAll('.level')[1].click(); await wait();`);
+  const saved = await stored('settings');
+  report(saved.clipboardGuard === false && saved.lockEverything === true, 'protection switches and level are saved', JSON.stringify(saved));
+  await app.page(`location.hash = 'settings'; await wait(); button('Light').click(); await wait();`);
+  report((await stored('settings')).theme === 'light' && await app.page(`return document.documentElement.dataset.theme`) === 'light', 'theme applies at once', '');
+  await app.page(`button('Reset').click(); await wait(); button('Clear everything').click(); await wait();`);
+  report((await stored('history')).length === 0, 'reset clears history after confirming', '');
+  await app.page(`location.hash = 'dashboard'; await wait();`);
+  report(await app.page(`return $('.week') !== null && $('h1').textContent`) === 'Dashboard', 'dashboard renders', '');
+  await app.page(`location.hash = 'backup'; await wait();`);
+  report(await app.page(`return $('h1').textContent`) === 'Settings', 'old links still open a page', '');
+  await send('Target.closeTarget', { targetId: app.targetId });
+
+  const welcome = await open(extensionPage('options/options.html#welcome'));
+  await welcome.page(`document.querySelectorAll('.level')[0].click(); setTimeout(() => button('Start browsing').click(), 50);`);
+  await sleep(900);
+  report((await stored('settings')).lockEverything === false && !(await targets()).some((t) => t.targetId === welcome.targetId), 'welcome saves the choice and closes', '');
+
+  const icons = await evaluate(control, `Promise.all(['', 'lock-', 'off-'].map((p) => fetch('/icons/' + p + '32.png').then((r) => r.ok)))`);
+  report(icons.every(Boolean), 'toolbar icons for every mode exist', JSON.stringify(icons));
+  report(errorsFrom().length === 0, 'no script errors on any screen', JSON.stringify(errorsFrom()));
+  await store({ settings: {}, lists: {} });
 }
 
 // Key presses go to a web page, as a user's would.
@@ -447,6 +543,7 @@ try {
     }
   }
   if (!only || only.includes('backup')) await backup().catch((e) => report(false, 'import/export', e.message));
+  if (!only || only.includes('screens')) await screens().catch((e) => report(false, 'screens', e.message));
   if (!only || only.includes('shortcuts')) await shortcuts().catch((e) => report(false, 'shortcuts', e.message));
   if (!only || only.includes('restart')) {
     const { targetId } = await send('Target.createTarget', { url: 'chrome://extensions' });

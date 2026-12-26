@@ -51,12 +51,27 @@
     host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair';
     const root = host.attachShadow({ mode: 'closed' });
     const outline = document.createElement('div');
-    outline.style.cssText = 'position:fixed;box-sizing:border-box;border:2px solid #6366f1;background:rgba(99,102,241,.22);pointer-events:none';
-    const hint = document.createElement('div');
-    hint.textContent = 'Click an element to hide it on this site. Esc cancels.';
-    hint.style.cssText =
-      'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font:500 13px system-ui,sans-serif;color:#f4f4f5;background:#111116;border-radius:12px;padding:10px 14px;pointer-events:none;white-space:nowrap';
-    root.append(outline, hint);
+    outline.style.cssText = 'position:fixed;box-sizing:border-box;border:2px solid #6352e8;border-radius:8px;background:rgba(99,82,232,.2);pointer-events:none';
+    const bar = document.createElement('div');
+    bar.style.cssText =
+      'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;font:600 13px system-ui,sans-serif;color:#ececf1;background:#17181e;border:1px solid #3a3c48;border-radius:12px;padding:8px 8px 8px 16px;box-shadow:0 14px 36px rgba(0,0,0,.4);white-space:nowrap;cursor:default';
+    const hint = document.createElement('span');
+    hint.textContent = 'Click what you want to hide';
+    const escape = document.createElement('span');
+    escape.textContent = 'Esc';
+    escape.style.cssText = 'font:11px ui-monospace,monospace;color:#a2a4b2;background:#262833;border:1px solid #3a3c48;border-radius:5px;padding:1px 6px';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.style.cssText = 'min-height:30px;font:600 12px system-ui,sans-serif;border:1px solid #3a3c48;border-radius:8px;padding:0 12px;cursor:pointer;background:#262833;color:#ececf1';
+    bar.append(hint, escape, cancel);
+    // Clicks on the bar stay on the bar; they never pick the element underneath.
+    bar.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.isTrusted && event.target === cancel) stop();
+    });
+    root.append(outline, bar);
     document.documentElement.append(host);
 
     const under = (event) =>

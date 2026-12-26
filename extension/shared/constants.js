@@ -59,24 +59,24 @@ export const DEFAULT_LISTS = Object.freeze({
 export const DEFAULT_STATS = Object.freeze({ total: 0, byMethod: {}, byDay: {}, bySite: {} });
 
 export const METHOD_LABELS = Object.freeze({
-  'window.open': 'window.open',
-  modal: 'showModalDialog',
-  blank: 'about:blank popunder',
-  link: 'target="_blank"',
-  'script-click': 'scripted click',
-  form: 'form redirect',
-  redirect: 'same-tab redirect',
-  'tab-kill': 'forced tab',
-  overlay: 'click overlay',
-  unload: 'leave-page trap',
-  network: 'network redirect',
-  blocklist: 'blocklisted',
-  clipboard: 'clipboard command',
-  'history-trap': 'back-button trap',
-  notification: 'notification prompt',
-  fullscreen: 'screen takeover',
-  dialog: 'dialog loop',
-  download: 'forced download'
+  'window.open': 'Popup window',
+  modal: 'Modal popup',
+  blank: 'Hidden popunder',
+  link: 'New-tab link',
+  'script-click': 'Fake click',
+  form: 'Form redirect',
+  redirect: 'Redirect',
+  'tab-kill': 'Forced new tab',
+  overlay: 'Invisible click layer',
+  unload: 'Leave-page trap',
+  network: 'Server redirect',
+  blocklist: 'Known ad address',
+  clipboard: 'Clipboard command',
+  'history-trap': 'Back-button trap',
+  notification: 'Notification prompt',
+  fullscreen: 'Screen takeover',
+  dialog: 'Dialog loop',
+  download: 'Forced download'
 });
 
 // Heuristic weights for the per-tab threat score.

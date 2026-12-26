@@ -37,8 +37,17 @@ with `xpinstall.signatures.required` set to `false`.
   Ctrl/Cmd/middle clicks and trusted sign-in or payment domains.
 - **Domain lock** (optional): the tab may not leave its root domain. The address bar still works.
 
+## Using it
+The popup has one control for the site you are on: **Off**, **Guard** or **Lockdown**. Under it:
+**Allow next click**, **Hide** (an element) and **X-Ray**, then what was blocked on the page. Each
+entry has **Open**, and a **⋯** menu with more. The toolbar icon turns red in Lockdown and grey
+when off.
+
+The settings page has five sections: **Dashboard**, **Protection** (Balanced or Strict, then each
+guard), **Sites**, **Activity** and **Settings**.
+
 ## Extra guards
-Each can be switched off under Settings → Protection.
+Each can be switched off under Protection.
 
 | Guard | What it does |
 |---|---|
@@ -51,12 +60,12 @@ Each can be switched off under Settings → Protection.
 | Tracking parameters | Drops `utm_…`, `fbclid`, `gclid` and similar |
 | Popup list | About 2,500 popup destinations taken from EasyList |
 
-**Hide element** in the popup removes anything you click from a site for good.
+**Hide** in the popup removes anything you click from a site; undo it under Sites.
 
 ## Other features
 First-run Balanced or Strict choice, Always allow / Always block, Smart Bypass, Ghost Overlay X-Ray,
-decoy windows, grouped blocked feed, threat score, per-method statistics, link destination preview,
-regex rules, JSON profiles.
+decoy windows, grouped blocked list, risk label, seven-day and per-type statistics, searchable
+history, link destination preview, regex rules, JSON profiles.
 
 ## Shortcuts
 `Alt+Shift+L` lock tab · `Alt+Shift+Y` allow next click · `Alt+Shift+U` X-Ray
@@ -69,7 +78,7 @@ extension/     the extension itself: load this folder in the browser
   content/     isolated-world bridge, overlays, X-Ray, toasts
   background/  state, policy distribution, tab killer, network rules, actions, messages
   shared/      API compat, domains, policy, storage, constants
-  ui/          popup, options dashboard, blocked page
+  ui/          popup, settings pages, blocked page
   rules/       static declarativeNetRequest lists
   icons/
 scripts/       regenerate the icons, domain suffixes and popup list
@@ -92,19 +101,19 @@ Brave) and `npm run test:firefox` run the extension in a real browser. Node 22+,
 - Guard mode does not stop a server redirect through the site's own address (except to a listed popup
   destination). Lockdown or Domain Lock does.
 - Guard mode may block a redirect you wanted, such as a button that sends you to another site with a
-  script. It appears in the blocked feed with **Open here**.
+  script. It appears in the blocked list; choose **⋯ → Open in this tab**.
 - Sandboxed frames cannot move the tab even when you click a link in them, and some browsers will not
-  show a PDF embedded from another site. Pause the site if something like that breaks.
+  show a PDF embedded from another site. Set the site to **Off** if something like that breaks.
 - A script window opened blank, or on the site itself, shows for a moment before it is closed; the
   tab then gets no more of them. **No script-opened windows at all** stops the first one too, but
   also breaks print and some payment windows.
 - A server redirect stopped by the network guard shows TabLock's "Redirect blocked" page.
 - A forced tab that evades the page layer may appear for a split second before it is closed. That
   includes a real link the page layer cannot see, such as one in a closed shadow root written in
-  HTML: use **Open once** in the blocked feed.
+  HTML: use **Open** in the blocked list.
 - No extension can run on `chrome://`, `about:` or extension store pages.
 - Guard mode blocks some wanted popups too, such as share buttons that open another site. Use
-  **Allow next click**, or **Always allow** in the blocked feed.
+  **Allow next click**, or **⋯ → Always allow this site** in the blocked list.
 - In Lockdown, a sign-in or payment flow through a domain that is not on the trusted list can be
   sent back. Add the domain, or use **Allow next click**.
 - A link whose own click handler rewrites its address after TabLock has checked it is only caught

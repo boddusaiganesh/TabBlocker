@@ -1,9 +1,16 @@
 import { api } from '../../shared/api.js';
-import { isWebUrl } from '../../shared/domain.js';
+import { isWebUrl, hostOf } from '../../shared/domain.js';
+import { loadAll } from '../../shared/store.js';
+import { icon, brand } from '../icons.js';
 
 const url = location.hash.slice(1);
 const byId = (id) => document.getElementById(id);
 byId('url').textContent = url;
+byId('host').textContent = hostOf(url);
+byId('icon').append(icon('ban'));
+byId('copy').prepend(icon('copy'));
+byId('signature').append(brand());
+loadAll().then(({ settings }) => (document.documentElement.dataset.theme = settings.theme));
 byId('proceed').disabled = true;
 byId('back').onclick = () => (history.length > 1 ? history.back() : window.close());
 byId('copy').onclick = () => navigator.clipboard.writeText(url);

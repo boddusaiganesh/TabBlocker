@@ -1,31 +1,33 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="auto">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Redirect blocked · TabLock Shield</title>
+  <link rel="icon" href="../../icons/32.png">
   <link rel="stylesheet" href="../theme.css">
-  <style>
-    html, body { margin: 0; height: 100%; }
-    body.tls { display: grid; place-items: center; padding: 24px; }
-    .box { max-width: 520px; width: 100%; padding: 28px; }
-    h1 { font-size: 22px; margin-bottom: 6px !important; }
-    code { display: block; margin: 16px 0 !important; padding: 12px !important; border-radius: 10px; background: var(--panel-2); word-break: break-all; max-height: 140px; overflow: auto; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .tls button.primary { background: var(--accent); border-color: transparent; color: #fff; }
-  </style>
 </head>
-<body class="tls" data-theme="auto">
-  <div class="box card">
-    <h1>Redirect blocked</h1>
-    <p class="muted">Domain Lock stopped this tab from being sent somewhere else.</p>
-    <code id="url"></code>
-    <div class="row">
-      <button id="back" class="primary" type="button">Go back</button>
-      <button id="proceed" type="button">Open once</button>
-      <button id="copy" type="button">Copy URL</button>
+<body>
+  <main class="center">
+    <div class="card blocked">
+      <span class="state-icon" id="icon"></span>
+      <div>
+        <h1>Redirect blocked</h1>
+        <p class="muted">This tab is domain locked, so it was not sent to another site.</p>
+      </div>
+      <div class="dest">
+        <strong id="host"></strong>
+        <span id="url" class="mono"></span>
+      </div>
+      <div class="row">
+        <button id="back" class="btn primary" type="button">Go back</button>
+        <button id="proceed" class="btn" type="button">Open once</button>
+        <span class="grow"></span>
+        <button id="copy" class="btn ghost" type="button">Copy address</button>
+      </div>
+      <p class="muted small signature" id="signature"></p>
     </div>
-  </div>
+  </main>
   <script type="module" src="blocked.js"></script>
 </body>
 </html>

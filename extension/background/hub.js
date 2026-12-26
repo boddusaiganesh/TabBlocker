@@ -20,11 +20,16 @@ export function policyFor(tabId, url) {
   return policy;
 }
 
+// Absolute paths: relative ones would resolve against the background folder.
+const icons = (prefix) => Object.fromEntries([16, 32, 48].map((size) => [size, `/icons/${prefix}${size}.png`]));
+const MODE_ICONS = { off: icons('off-'), watch: icons(''), lock: icons('lock-') };
+
 export function updateBadge(tabId, policy) {
   const tab = getTab(tabId);
   const bypass = bypassActive(tab);
-  const text = bypass ? 'GO' : policy.mode === 'off' ? 'OFF' : tab.count ? String(Math.min(tab.count, 999)) : policy.mode === 'lock' ? '🔒' : '';
-  const color = bypass ? '#d97706' : policy.mode === 'off' ? '#52525b' : policy.mode === 'lock' ? '#e11d48' : '#6366f1';
+  const text = bypass ? 'GO' : policy.mode === 'off' ? 'OFF' : tab.count ? String(Math.min(tab.count, 999)) : '';
+  const color = bypass ? '#d97706' : policy.mode === 'off' ? '#52525b' : policy.mode === 'lock' ? '#e11d48' : '#6352e8';
+  safe(() => api.action.setIcon({ tabId, path: MODE_ICONS[policy.mode] }));
   safe(() => api.action.setBadgeText({ tabId, text }));
   safe(() => api.action.setBadgeBackgroundColor({ tabId, color }));
   safe(() => api.action.setBadgeTextColor?.({ tabId, color: '#ffffff' }));

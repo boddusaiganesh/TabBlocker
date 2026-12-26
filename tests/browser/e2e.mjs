@@ -1,0 +1,475 @@
+// Runs the real extension in headless Edge, Chrome, Brave or Chromium over the DevTools protocol.
+//   npm run test:browser                 all cases
+//   npm run test:browser -- some,shadow  only these names
+// BROWSER_PATH overrides the browser, EXT_DIR points at a different copy of the extension, and
+// HEADED=1 shows the window.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { startSite, sleep, LISTED } from './harness.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const browserExe = process.env.BROWSER_PATH || [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/usr/bin/microsoft-edge',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].find((p) => fs.existsSync(p));
+if (!browserExe) throw new Error('No Edge or Chromium found. Set BROWSER_PATH.');
+const only = process.argv[2]?.split(',');
+
+// Load a copy: browsers write a _metadata folder into unpacked extension directories.
+const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tablock-e2e-'));
+const extensionDir = path.join(workDir, 'extension');
+fs.cpSync(process.env.EXT_DIR || path.resolve(here, '../../extension'), extensionDir, { recursive: true });
+
+const site = await startSite();
+const { u, strip } = site;
+
+// ---------- DevTools protocol ----------
+let proc, pipe, seq = 0, events = [];
+const pending = new Map();
+const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+  const id = ++seq;
+  const timer = setTimeout(() => { pending.delete(id); reject(new Error('timeout ' + method)); }, 8000);
+  pending.set(id, (m) => { clearTimeout(timer); m.error ? reject(new Error(method + ': ' + m.error.message)) : resolve(m.result); });
+  pipe.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+});
+
+const profile = path.join(workDir, 'profile');
+const hasWorker = async (tries) => {
+  for (let i = 0; i < tries; i++) {
+    if ((await targets()).some((t) => t.type === 'service_worker' && t.url.endsWith('/background/index.js'))) return true;
+    await sleep(100);
+  }
+  return false;
+};
+async function launch() {
+  // A pipe rather than a port: it is the only channel Chrome lets extensions be loaded over.
+  proc = spawn(browserExe, [
+    ...(process.env.HEADED ? [] : ['--headless=new']), '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+    `--user-data-dir=${profile}`,
+    `--load-extension=${extensionDir}`,
+    `--host-resolver-rules=MAP *.test 127.0.0.1, MAP ${LISTED} 127.0.0.1`,
+    // Clipboard and notification APIs exist only on secure origins.
+    `--unsafely-treat-insecure-origin-as-secure=http://site.test:${site.port}`,
+    '--no-first-run', '--no-default-browser-check',
+    '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,DisableLoadExtensionCommandLineSwitch',
+    '--window-size=1200,800', 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  pipe = proc.stdio[3];
+  pipe.on('error', () => {});
+  let buffered = '';
+  proc.stdio[4].setEncoding('utf8').on('data', (chunk) => {
+    const parts = (buffered + chunk).split('\0');
+    buffered = parts.pop();
+    for (const part of parts) {
+      const m = JSON.parse(part);
+      if (m.id) { pending.get(m.id)?.(m); pending.delete(m.id); } else events.push(m);
+    }
+  });
+  await send('Target.setDiscoverTargets', { discover: true });
+  // Branded Chrome ignores --load-extension.
+  if (!(await hasWorker(30))) {
+    console.log('note: loading the extension over the debugging pipe');
+    await send('Extensions.loadUnpacked', { path: extensionDir });
+  }
+}
+async function quit() {
+  try { await send('Browser.close'); } catch {}
+  await sleep(1000);
+  proc.kill();
+}
+
+const targets = async () => (await send('Target.getTargets')).targetInfos;
+async function attach(targetId) {
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  await send('Runtime.enable', {}, sessionId);
+  return sessionId;
+}
+const evaluate = async (session, expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+  return r.result.value;
+};
+async function click(session, x = 100, y = 45) {
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+    await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 }, session);
+}
+
+let extId, control;
+let firstRunPages = [];
+async function openControl() {
+  // Always wait for the worker: after a restart the extension takes a moment to load again.
+  let worker;
+  for (let i = 0; i < 80 && !worker; i++) {
+    worker = (await targets()).find((t) => t.type === 'service_worker' && t.url.endsWith('/background/index.js'));
+    if (!worker) await sleep(100);
+  }
+  if (!worker) throw new Error('extension service worker not found');
+  if (!extId) {
+    extId = new URL(worker.url).host;
+    await sleep(1500);
+    firstRunPages = (await targets()).filter((t) => t.type === 'page' && t.url.includes(extId)).map((t) => t.url);
+  }
+  const url = `chrome-extension://${extId}/ui/options/options.html`;
+  const { targetId } = await send('Target.createTarget', { url });
+  await sleep(600);
+  control = await attach(targetId);
+  for (let i = 0; i < 20 && !(await evaluate(control, '!!globalThis.chrome?.storage').catch(() => false)); i++) {
+    await sleep(500);
+    await send('Page.navigate', { url }, control);
+  }
+  if (!(await evaluate(control, '!!globalThis.chrome?.storage'))) {
+    throw new Error('extension page unavailable: ' + (await evaluate(control, "location.href + ' | ' + document.title + ' | ' + (document.body?.innerText ?? '').slice(0, 200)")));
+  }
+}
+const ask = (message) => evaluate(control, `chrome.runtime.sendMessage(${JSON.stringify(message)})`);
+
+const MODES = {
+  guard: {},
+  lock: { lockEverything: true },
+  domain: { lockEverything: true, domainLockByDefault: true },
+};
+
+async function run({ page, mode, settings, lists, clicks = 1, bypass, xray, navigateAway, typed, after, wait = 0, noClick, seeRequests, answerDialogs }) {
+  await evaluate(control, `chrome.storage.local.set({settings:${JSON.stringify({ ...MODES[mode], ...settings })},lists:${JSON.stringify(lists ?? {})}})`);
+  await sleep(250);
+  const before = new Set((await targets()).map((t) => t.targetId));
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const session = await attach(targetId);
+  await send('Page.enable', {}, session);
+  events = [];
+  await send('Page.navigate', { url: u('site', '/' + page) }, session);
+  await sleep(900);
+  const tabId = await evaluate(control, `chrome.tabs.query({url:'http://site.test/*'}).then(t=>t.at(-1)?.id)`);
+  if (bypass) { await ask({ type: 'ui:bypass', tabId }); await sleep(300); }
+  await send('Page.bringToFront', {}, session);
+  events = [];
+  site.hits.length = 0;
+  const result = {};
+  let answering;
+  if (answerDialogs) {
+    result.dialogs = 0;
+    answering = setInterval(() => {
+      const open = events.filter((e) => e.method === 'Page.javascriptDialogOpening').length;
+      if (open <= result.dialogs) return;
+      result.dialogs++;
+      send('Page.handleJavaScriptDialog', { accept: true }, session).catch(() => {});
+    }, 100);
+  }
+
+  if (navigateAway) {
+    await click(session);
+    await sleep(300);
+    send('Page.navigate', { url: u('other', '/landed') }, session).catch(() => {});
+    await sleep(1200);
+    result.dialog = events.some((e) => e.method === 'Page.javascriptDialogOpening');
+    if (result.dialog) await send('Page.handleJavaScriptDialog', { accept: true }, session).catch(() => {});
+  } else {
+    if (typed) {
+      await send('Page.navigate', { url: u('site', typed) }, session);
+    } else {
+      for (let i = 0; i < clicks; i++) {
+        await send('Page.bringToFront', {}, session);
+        if (page !== 'meta' && !noClick) await click(session);
+        await sleep(700);
+      }
+    }
+    await sleep((page === 'meta' ? 2500 : 1300) + wait);
+    clearInterval(answering);
+    const created = events.filter((e) => e.method === 'Target.targetCreated' && e.params.targetInfo.type === 'page').map((e) => e.params.targetInfo.targetId);
+    const all = await targets();
+    if (seeRequests) result.requested = [...site.hits];
+    result.created = created.length;
+    result.left = all.filter((t) => t.type === 'page' && created.includes(t.targetId)).map((t) => strip(t.url));
+    result.main = strip(all.find((t) => t.targetId === targetId)?.url ?? '(closed)').replace(extId, 'EXT');
+    result.title = await evaluate(session, 'document.title').catch(() => '');
+    if (xray) {
+      const count = () => evaluate(session, "document.querySelectorAll('a[target=_blank]').length");
+      const had = await count();
+      await ask({ type: 'ui:nuke', tabId });
+      await sleep(500);
+      result.overlays = [had, await count()];
+    }
+    const state = await ask({ type: 'ui:state', tabId });
+    result.mode = state?.mode;
+    result.feed = state?.feed.map((f) => f.method + (f.allowed ? ':allowed' : ''));
+    if (after) Object.assign(result, await after({ session, tabId, targetId }));
+  }
+  for (const t of await targets()) if (t.type === 'page' && !before.has(t.targetId)) await send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+  await sleep(200);
+  return result;
+}
+
+// ---------- expectations ----------
+const noTab = (r) => r.created === 0 && r.left.length === 0;
+const nothingLeft = (r) => r.left.length === 0;
+const oneTab = (r) => r.left.length === 1;
+const stays = (r) => r.main.startsWith('http://site.test/') && !r.main.includes('/landed');
+const followed = (r) => r.main.startsWith('http://other.test/landed');
+
+const cases = [];
+const add = (name, mode, expect, extra = {}) => cases.push({ name, mode, expect, page: name.split('#')[0], ...extra });
+
+for (const page of ['open', 'blank', 'synth', 'form', 'aboutblank', 'samesite', 'overlaylink', 'overlaydiv', 'frameopen', 'contentdoc', 'shadow', 'shadowform', 'iframeopen'])
+  add(page, 'lock', noTab);
+// Guard: real clicks on visible links and same-site popups work, everything sneaky does not.
+for (const page of ['open', 'synth', 'form', 'overlaylink', 'frameopen', 'contentdoc', 'iframeopen']) add(page, 'guard', noTab);
+for (const page of ['overlaydiv', 'aboutblank', 'samehop']) add(page, 'guard', nothingLeft);
+for (const page of ['blank', 'samesite', 'shadow', 'shadowform', 'printwindow']) add(page, 'guard', oneTab);
+for (const page of ['reflect', 'some', 'prevent', 'proxytrap', 'iterator', 'tostring', 'spoofpolicy', 'docopen', 'noncancel', 'inherited', 'indexed']) {
+  add(page, 'lock', noTab);
+  add(page, 'guard', page === 'tostring' ? (r) => r.left.every((url) => url.startsWith('http://site.test')) : nothingLeft);
+}
+add('opener', 'guard', (r) => noTab(r) && stays(r));
+for (const page of ['href', 'assign', 'meta']) for (const mode of ['lock', 'domain']) add(page, mode, stays);
+add('server', 'lock', stays);
+add('server', 'domain', (r) => stays(r) || r.main.startsWith('chrome-extension://EXT/ui/blocked/'));
+add('iframetop', 'lock', stays);
+add('iframetop', 'domain', (r) => stays(r) || r.main.startsWith('chrome-extension://EXT/ui/blocked/'));
+// False positives: these must keep working.
+add('samelink', 'domain', (r) => r.main === 'http://site.test/landed');
+add('extlink', 'lock', followed);
+add('extredirect', 'lock', followed);
+add('extform', 'lock', (r) => r.main.startsWith('http://other.test/landed'));
+add('quiet#typed-redirect', 'lock', followed, { typed: '/302' });
+add('quiet#typed-redirect-domain', 'domain', followed, { typed: '/302' });
+add('backdrop', 'lock', (r) => r.title === 'menu closed');
+add('backdrop', 'guard', (r) => r.title === 'menu closed');
+// Panic and bypass.
+add('two#panic', 'guard', nothingLeft, { clicks: 2 });
+add('twosame#panic', 'guard', (r) => nothingLeft(r) && r.mode === 'lock', { clicks: 2 });
+add('two#bypass-oneclick', 'lock', (r) => r.left.length === 1 && r.mode === 'lock', { clicks: 2, bypass: true });
+add('two#bypass-timed', 'guard', (r) => r.left.length === 2 && r.mode === 'watch', { clicks: 2, bypass: true, settings: { bypassMode: 'timed' } });
+add('overlaylink#xray', 'guard', (r) => r.overlays[0] === 1 && r.overlays[1] === 0, { xray: true });
+add('unload#lock', 'lock', (r) => !r.dialog, { navigateAway: true });
+add('unload#guard', 'guard', (r) => r.dialog, { navigateAway: true });
+// The blocked page must not offer "Open once" to a page that was never blocked.
+add('quiet#blockedpage', 'guard', (r) => r.proceedDisabled === true, {
+  after: async ({ session }) => {
+    const to = `chrome-extension://${extId}/ui/blocked/blocked.html#${u('other', '/landed')}`;
+    await send('Page.navigate', { url: u('site', '/evilblocked?to=' + encodeURIComponent(to)) }, session);
+    await sleep(1500);
+    return { proceedDisabled: await evaluate(session, "document.getElementById('proceed')?.disabled ?? 'no-button'").catch((e) => e.message) };
+  },
+});
+add('quiet#unlock-keeps-rule', 'guard', (r) => r.locked?.includes('site.test') && r.modeAfter === 'watch', {
+  lists: { locked: [{ domain: 'site.test', domainLock: false }] },
+  after: async ({ tabId }) => {
+    const state = await ask({ type: 'ui:lock', on: false, tabId });
+    const saved = await evaluate(control, "chrome.storage.local.get('lists').then(d=>d.lists.locked.map(e=>e.domain))");
+    return { modeAfter: state.mode, locked: saved };
+  },
+});
+add('quiet#feed-actions', 'guard', (r) => r.trusted && r.blocked && r.here === 'http://other.test/landed', {
+  after: async ({ tabId, targetId }) => {
+    await ask({ type: 'ui:trust', tabId, url: u('other', '/landed') });
+    await ask({ type: 'ui:block', tabId, url: u('third', '/landed') });
+    const lists = await evaluate(control, "chrome.storage.local.get('lists').then(d=>d.lists)");
+    await ask({ type: 'ui:here', tabId, url: u('other', '/landed') });
+    await sleep(900);
+    const here = strip((await targets()).find((t) => t.targetId === targetId).url);
+    return { trusted: lists.trusted.includes('other.test'), blocked: lists.blocked.includes('third.test'), here };
+  },
+});
+
+// Guard mode: scripts and frames may not take the tab to another site.
+for (const page of ['href', 'assign', 'iframetop', 'listedscript']) add(page, 'guard', stays);
+add('late', 'guard', stays, { noClick: true, wait: 5000 });
+add('auto#typed', 'guard', followed, { typed: '/auto' });
+add('tracked', 'guard', followed);
+add('postpay', 'guard', followed);
+add('href#off', 'guard', followed, { settings: { guardRedirects: false } });
+// A tab caught once gets no more script windows, so the next attempt does not flash.
+add('aboutblank#repeat', 'guard', (r) => r.created === 1 && r.left.length === 0, { clicks: 2, settings: { panicShield: false } });
+for (const page of ['aboutblank', 'samehop', 'samesite']) add(page + '#strict', 'guard', noTab, { settings: { strictPopups: true } });
+// Bundled popup list, tracking parameters, redirect pages.
+add('listedpopup', 'guard', (r) => noTab(r) && r.feed.includes('blocklist'));
+add('listedpopup#off', 'guard', oneTab, { settings: { popupList: false } });
+add('quiet#listed-typed', 'guard', (r) => r.typed === `http://${LISTED}/landed`, {
+  noClick: true,
+  after: async ({ session, targetId }) => {
+    await send('Page.navigate', { url: `http://${LISTED}:${site.port}/landed` }, session);
+    await sleep(900);
+    return { typed: strip((await targets()).find((t) => t.targetId === targetId).url) };
+  },
+});
+add('tracking', 'guard', (r) => r.main === 'http://other.test/landed?id=2');
+add('tracking#off', 'guard', (r) => r.main.includes('utm_source=a'), { settings: { stripTracking: false } });
+add('skip', 'guard', (r) => r.main === 'http://third.test/landed' && !r.requested.includes('other.test/redirect'), { seeRequests: true });
+add('share', 'guard', (r) => r.main.startsWith('http://other.test/intent/share'));
+// Clipboard. The title becomes "copied" when the page's own handler gets to run.
+for (const page of ['cliphidden', 'clipfake', 'clipunseen', 'clipapi']) {
+  add(page, 'guard', (r) => r.feed.includes('clipboard') && r.title !== 'copied');
+}
+for (const page of ['clipshown', 'clipplain']) add(page, 'guard', (r) => !r.feed.includes('clipboard') && r.title === 'copied');
+// Traps.
+add('backtrap', 'guard', (r) => Number(r.title) <= 2 && r.feed.includes('history-trap'), { noClick: true });
+add('spa', 'guard', (r) => r.title === '/spa/next' && !r.feed.includes('history-trap'));
+add('notify', 'guard', (r) => r.title === 'answer:default' && r.feed.includes('notification'), { noClick: true });
+add('fullpage', 'guard', (r) => r.title === 'normal' && r.feed.includes('fullscreen'));
+add('fullbutton', 'guard', (r) => r.title === 'full' && !r.feed.includes('fullscreen'));
+add('dialogs', 'guard', (r) => r.dialogs === 3 && r.title === 'done', { answerDialogs: true });
+add('drop', 'guard', (r) => r.feed.includes('download'));
+add('autodrop', 'guard', (r) => r.feed.includes('download'), { noClick: true });
+add('exportfile', 'guard', (r) => !r.feed.includes('download'));
+// Feed grouping and the element picker.
+add('open#grouped', 'lock', (r) => r.times === 2, {
+  clicks: 2,
+  after: async ({ tabId }) => ({ times: (await ask({ type: 'ui:state', tabId })).feed[0]?.count }),
+});
+add('picky', 'guard', (r) => r.picked === 'none' && r.again === 'none' && r.saved === '#promo' && r.cancelled === 'block', {
+  noClick: true,
+  after: async ({ session, tabId }) => {
+    const shown = () => evaluate(session, "getComputedStyle(document.getElementById('promo')).display");
+    await ask({ type: 'ui:pick', tabId });
+    await sleep(300);
+    for (const type of ['keyDown', 'keyUp'])
+      await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, session);
+    await click(session);
+    await sleep(300);
+    const cancelled = await shown();
+    await ask({ type: 'ui:pick', tabId });
+    await sleep(300);
+    await click(session);
+    await sleep(700);
+    const picked = await shown();
+    const saved = await evaluate(control, "chrome.storage.local.get('lists').then(d=>d.lists.hidden[0]?.selector)");
+    await send('Page.reload', {}, session);
+    await sleep(1200);
+    return { cancelled, picked, saved, again: await shown() };
+  },
+});
+
+// Export through the options page's own button, then import that file back through its file input.
+async function backup() {
+  const downloads = path.join(workDir, 'downloads');
+  fs.mkdirSync(downloads, { recursive: true });
+  const store = (value) => evaluate(control, `chrome.storage.local.set(${JSON.stringify(value)})`);
+  const read = () => evaluate(control, "chrome.storage.local.get(['settings','lists']).then(d=>[d.settings.panicSeconds,d.settings.strictPopups,d.lists.blocked.join()].join('|'))");
+  await store({ settings: { panicSeconds: 7, strictPopups: true }, lists: { blocked: ['bad.test'] } });
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/ui/options/options.html#backup` });
+  await sleep(900);
+  const session = await attach(targetId);
+  await evaluate(session, "[...document.querySelectorAll('button')].find(b=>b.textContent==='Download .json').click()");
+  const file = path.join(downloads, 'tablock-shield-profile.json');
+  for (let i = 0; i < 40 && !fs.existsSync(file); i++) await sleep(100);
+  const profileData = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  report(profileData?.app === 'tablock-shield' && profileData.settings.panicSeconds === 7, 'export downloads the profile', JSON.stringify(profileData)?.slice(0, 200));
+
+  const choose = async (chosen) => {
+    const { root } = await send('DOM.getDocument', {}, session);
+    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' }, session);
+    await send('DOM.setFileInputFiles', { files: [chosen], nodeId }, session);
+    await sleep(900);
+    return evaluate(session, "document.getElementById('toast').textContent");
+  };
+  await store({ settings: { panicSeconds: 5, strictPopups: false }, lists: {} });
+  await sleep(300);
+  const said = profileData ? await choose(file) : '';
+  const restored = await read();
+  report(restored === '7|true|bad.test', 'import restores it', `${restored} (${said})`);
+  const junk = path.join(downloads, 'junk.json');
+  fs.writeFileSync(junk, '{"app":"something-else"}');
+  const refusal = await choose(junk);
+  report(refusal.startsWith('Import failed') && (await read()) === restored, 'import refuses a foreign file', refusal);
+  await send('Target.closeTarget', { targetId });
+}
+
+// Key presses go to a web page, as a user's would.
+async function shortcuts() {
+  // Brave writes the modifiers the other way round.
+  const assigned = await evaluate(control, "chrome.commands.getAll().then(l=>l.map(c=>c.shortcut.split('+').sort().join('+')).filter(Boolean).sort().join())");
+  report(assigned === 'Alt+L+Shift,Alt+Shift+U,Alt+Shift+Y', 'the three shortcuts are assigned', assigned);
+  await evaluate(control, 'chrome.storage.local.set({settings:{},lists:{}})');
+  const { targetId } = await send('Target.createTarget', { url: u('site', '/quiet') });
+  await sleep(1000);
+  const session = await attach(targetId);
+  await send('Page.bringToFront', {}, session);
+  await click(session, 400, 300);
+  const tabId = await evaluate(control, `chrome.tabs.query({url:'http://site.test/*'}).then(t=>t.at(-1)?.id)`);
+  const press = async (letter) => {
+    const key = { modifiers: 9, key: letter, code: 'Key' + letter, windowsVirtualKeyCode: letter.charCodeAt(0), nativeVirtualKeyCode: letter.charCodeAt(0) };
+    for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, ...key }, session);
+    await sleep(700);
+    return ask({ type: 'ui:state', tabId });
+  };
+  const locked = await press('L');
+  const unlocked = await press('L');
+  const bypass = await press('Y');
+  const xray = await press('U');
+  await press('U');
+  const works = locked.reason === 'tab' && unlocked.mode === 'watch' && !!bypass.bypass && xray.xray === true;
+  // Headless browsers have no accelerator handling, so there a silent shortcut proves nothing.
+  if (!works && !process.env.HEADED) console.log('skip shortcuts fire (needs HEADED=1)');
+  else report(works, 'Alt+Shift+L, Y and U do their jobs', JSON.stringify([locked.reason, unlocked.mode, bypass.bypass, xray.xray]));
+  await send('Target.closeTarget', { targetId });
+}
+
+// Tricks found on a public popup-blocker test page: open() borrowed from javascript: frames.
+for (const page of ['jsframe', 'jsframehtml']) for (const mode of ['lock', 'guard']) add(page, mode, noTab);
+add('writtenframe', 'lock', noTab);
+add('writtenframe', 'guard', nothingLeft);
+// Real links keep working in Guard, wherever they are.
+add('svglink', 'guard', oneTab);
+add('svglink', 'lock', noTab);
+add('sandboxlink', 'guard', oneTab);
+// A popup the page layer never saw is closed by the tab layer, and says so.
+add('declshadow', 'guard', (r) => r.left.length === 0 && r.feed.includes('tab-kill'));
+
+// ---------- run ----------
+let failed = 0;
+const report = (ok, label, detail) => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : ' ' + detail}`);
+};
+
+await launch();
+try {
+  await openControl();
+  console.log('browser:', (await send('Browser.getVersion')).product);
+  if (!only) report(firstRunPages.some((url) => url.endsWith('options.html#welcome')), 'first run offers a protection level', JSON.stringify(firstRunPages));
+  for (const c of cases) {
+    if (only && !only.includes(c.name)) continue;
+    const label = `${c.name} [${c.mode}]`;
+    try {
+      const result = await run(c);
+      report(c.expect(result), label, JSON.stringify(result));
+      if (process.env.VERBOSE) console.log('     ', JSON.stringify(result));
+    } catch (e) {
+      report(false, label, e.message);
+    }
+  }
+  if (!only || only.includes('backup')) await backup().catch((e) => report(false, 'import/export', e.message));
+  if (!only || only.includes('shortcuts')) await shortcuts().catch((e) => report(false, 'shortcuts', e.message));
+  if (!only || only.includes('restart')) {
+    const { targetId } = await send('Target.createTarget', { url: 'chrome://extensions' });
+    await sleep(1200);
+    const extensionsPage = await attach(targetId);
+    // As in the install steps: without Developer mode, Edge disables unpacked extensions on restart.
+    await evaluate(extensionsPage, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })').catch(() => {});
+    const problems = await evaluate(extensionsPage, `chrome.developerPrivate.getExtensionsInfo({includeDisabled:true,includeTerminated:true}).then(l=>l.filter(e=>e.name.startsWith('TabLock')).flatMap(e=>[...e.installWarnings,...e.manifestErrors.map(m=>m.message),...e.runtimeWarnings]))`).catch(() => null);
+    // One manifest serves every browser: Chrome ignores the Firefox background key but says so.
+    const unexpected = problems?.filter((text) => !text.includes("'background.scripts' requires manifest version of 2"));
+    if (problems) report(unexpected.length === 0, 'no unexpected manifest or install warnings', JSON.stringify(unexpected));
+    await evaluate(control, `chrome.storage.local.set({settings:{lockEverything:true,panicSeconds:9}})`);
+    await sleep(500);
+    await quit();
+    await launch();
+    await openControl();
+    const saved = await evaluate(control, "chrome.storage.local.get('settings').then(d=>d.settings)");
+    report(saved?.lockEverything === true && saved?.panicSeconds === 9, 'settings survive a restart', JSON.stringify(saved));
+  }
+} finally {
+  await quit();
+  site.close();
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

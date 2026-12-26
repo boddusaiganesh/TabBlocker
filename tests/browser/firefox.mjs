@@ -1,0 +1,267 @@
+// Runs the real extension in headless Firefox over WebDriver BiDi.
+//   npm run test:firefox                  all cases
+//   npm run test:firefox -- some,iframetop  only these names
+// FIREFOX_PATH overrides the browser. NO_EXT=1 runs without the extension, as a control that the
+// clicks really do open tabs and navigate.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { startSite, sleep, LISTED } from './harness.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const firefoxExe = process.env.FIREFOX_PATH || [
+  'C:/Program Files/Mozilla Firefox/firefox.exe',
+  '/Applications/Firefox.app/Contents/MacOS/firefox',
+  '/usr/bin/firefox',
+].find((p) => fs.existsSync(p));
+if (!firefoxExe) throw new Error('No Firefox found. Set FIREFOX_PATH.');
+const extensionDir = path.resolve(process.env.EXT_DIR || path.join(here, '../../extension'));
+const control = !!process.env.NO_EXT;
+const only = process.argv[2]?.split(',');
+
+const site = await startSite();
+const { u, strip } = site;
+const UUID = '11111111-2222-3333-4444-555555555555';
+
+const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tablock-ff-'));
+const prefs = {
+  'network.dns.localDomains': `site.test,other.test,third.test,ad.test,${LISTED}`,
+  // Clipboard and notification APIs exist only on secure origins.
+  'dom.securecontext.allowlist': 'site.test',
+  // Treating the test site as secure would otherwise prompt before each form posted to plain HTTP.
+  'security.warn_submit_secure_to_insecure': false,
+  'extensions.webextensions.uuids': JSON.stringify({ 'tablock-shield@local.extension': UUID }),
+  'dom.security.https_first': false,
+  'dom.security.https_only_mode': false,
+  'browser.shell.checkDefaultBrowser': false,
+  'datareporting.policy.dataSubmissionEnabled': false,
+  'app.update.disabledForTesting': true,
+};
+fs.writeFileSync(path.join(workDir, 'user.js'), Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
+
+// Firefox 159+ only lets automation open extension pages when this variable is set.
+const proc = spawn(firefoxExe, ['--headless', '--no-remote', '--remote-debugging-port', '0', '-profile', workDir, 'about:blank'], {
+  stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
+});
+let log = '';
+const endpoint = await new Promise((resolve, reject) => {
+  const scan = (data) => {
+    log += data;
+    const match = log.match(/WebDriver BiDi listening on (ws:\/\/\S+)/);
+    if (match) resolve(match[1]);
+  };
+  proc.stdout.on('data', scan);
+  proc.stderr.on('data', scan);
+  setTimeout(() => reject(new Error('no BiDi endpoint: ' + log.slice(0, 500))), 30000);
+});
+
+const ws = new WebSocket(endpoint + '/session');
+await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+let seq = 0;
+let events = [];
+const pending = new Map();
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id) { pending.get(m.id)?.(m); pending.delete(m.id); } else events.push(m);
+};
+const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const id = ++seq;
+  const timer = setTimeout(() => reject(new Error('timeout ' + method)), 10000);
+  pending.set(id, (m) => { clearTimeout(timer); m.type === 'error' ? reject(new Error(method + ': ' + m.message)) : resolve(m.result); });
+  ws.send(JSON.stringify({ id, method, params }));
+});
+const tree = async (maxDepth = 0) => (await send('browsingContext.getTree', { maxDepth })).contexts;
+const evaluate = async (context, expression) => {
+  const r = await send('script.evaluate', { expression: `(async()=>JSON.stringify(await (${expression})))()`, target: { context }, awaitPromise: true });
+  if (r.type === 'exception') throw new Error(r.exceptionDetails.text);
+  return r.result.value === undefined ? undefined : JSON.parse(r.result.value);
+};
+const click = (context) => send('input.performActions', { context, actions: [{ type: 'pointer', id: 'mouse', actions: [
+  { type: 'pointerMove', x: 100, y: 45 }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 },
+] }] });
+
+let settingsPage;
+const ask = (message) => evaluate(settingsPage, `browser.runtime.sendMessage(${JSON.stringify(message)})`);
+
+const MODES = {
+  guard: {},
+  lock: { lockEverything: true },
+  domain: { lockEverything: true, domainLockByDefault: true },
+};
+
+async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs }) {
+  if (!control) {
+    await evaluate(settingsPage, `browser.storage.local.set({settings:${JSON.stringify({ ...MODES[mode], ...settings })},lists:{}})`);
+    await sleep(300);
+  }
+  const before = new Set((await tree()).map((c) => c.context));
+  const context = (await send('browsingContext.create', { type: 'tab' })).context;
+  await send('browsingContext.navigate', { context, url: u('site', '/' + page), wait: 'complete' });
+  await send('browsingContext.activate', { context });
+  await sleep(900);
+  let tabId;
+  if (!control) {
+    tabId = await evaluate(settingsPage, `browser.tabs.query({}).then(t=>t.filter(x=>x.url.startsWith('http://site.test')).at(-1)?.id)`);
+    if (bypass) { await ask({ type: 'ui:bypass', tabId }); await sleep(300); }
+    await send('browsingContext.activate', { context });
+  }
+  events = [];
+  site.hits.length = 0;
+  let answered = 0;
+  const answering = answerDialogs && setInterval(() => {
+    if (events.filter((e) => e.method === 'browsingContext.userPromptOpened').length <= answered) return;
+    answered++;
+    send('browsingContext.handleUserPrompt', { context, accept: true }).catch(() => {});
+  }, 100);
+  if (typed) {
+    await send('browsingContext.navigate', { context, url: u('site', typed), wait: 'none' });
+  } else {
+    for (let i = 0; i < clicks; i++) {
+      await send('browsingContext.activate', { context });
+      const target = inFrame ? (await tree(1)).find((c) => c.context === context).children[0].context : context;
+      if (page !== 'meta' && !noClick) await click(target);
+      await sleep(700);
+    }
+  }
+  await sleep((page === 'meta' ? 2800 : 1600) + wait);
+  clearInterval(answering);
+  const now = await tree();
+  const result = {
+    created: events.filter((e) => e.method === 'browsingContext.contextCreated' && !e.params.parent).length,
+    left: now.filter((c) => !before.has(c.context) && c.context !== context).map((c) => strip(c.url)),
+    main: strip(now.find((c) => c.context === context)?.url ?? '(closed)').replace(UUID, 'EXT'),
+  };
+  if (seeRequests) result.requested = [...site.hits];
+  if (answerDialogs) result.dialogs = answered;
+  result.title = await evaluate(context, 'document.title').catch(() => '');
+  if (!control) {
+    const state = await ask({ type: 'ui:state', tabId });
+    result.mode = state?.mode;
+    result.feed = state?.feed.map((f) => f.method) ?? [];
+  }
+  for (const c of now) if (!before.has(c.context)) await send('browsingContext.close', { context: c.context }).catch(() => {});
+  return result;
+}
+
+const noTab = (r) => r.created === 0 && r.left.length === 0;
+const nothingLeft = (r) => r.left.length === 0;
+const oneTab = (r) => r.left.length === 1;
+const stays = (r) => r.main.startsWith('http://site.test/') && !r.main.includes('/landed');
+const followed = (r) => r.main.startsWith('http://other.test/landed');
+const blockedOrStays = (r) => stays(r) || r.main.startsWith('moz-extension://EXT/ui/blocked/');
+
+const cases = [];
+const add = (name, mode, expect, extra = {}) => cases.push({ name, mode, expect, page: name.split('#')[0], ...extra });
+
+for (const page of ['open', 'blank', 'synth', 'form', 'aboutblank', 'overlaylink', 'overlaydiv', 'frameopen', 'contentdoc']) add(page, 'lock', noTab);
+for (const page of ['shadow', 'shadowform']) add(page, 'lock', noTab);
+add('iframeopen', 'lock', noTab, { inFrame: true });
+for (const page of ['open', 'synth', 'form', 'overlaylink']) add(page, 'guard', noTab);
+for (const page of ['overlaydiv', 'aboutblank', 'samehop']) add(page, 'guard', nothingLeft);
+for (const page of ['blank', 'samesite', 'shadow', 'shadowform', 'printwindow']) add(page, 'guard', oneTab);
+for (const page of ['reflect', 'some', 'prevent', 'proxytrap', 'iterator', 'spoofpolicy', 'docopen', 'noncancel', 'inherited', 'indexed']) {
+  add(page, 'lock', noTab);
+  add(page, 'guard', nothingLeft);
+}
+add('tostring', 'guard', (r) => r.left.every((url) => url.startsWith('http://site.test')));
+add('opener', 'guard', (r) => noTab(r) && stays(r));
+for (const page of ['href', 'assign', 'meta']) for (const mode of ['lock', 'domain']) add(page, mode, stays);
+add('server', 'lock', stays);
+add('server', 'domain', blockedOrStays);
+add('iframetop', 'lock', stays, { inFrame: true });
+add('iframetop', 'domain', blockedOrStays, { inFrame: true });
+add('samelink', 'domain', (r) => r.main === 'http://site.test/landed');
+add('extlink', 'lock', followed);
+add('extredirect', 'lock', followed);
+add('extform', 'lock', followed);
+add('quiet#typed-redirect', 'lock', followed, { typed: '/302' });
+add('quiet#typed-redirect-domain', 'domain', followed, { typed: '/302' });
+add('two#panic', 'guard', nothingLeft, { clicks: 2 });
+add('twosame#panic', 'guard', (r) => nothingLeft(r) && r.mode === 'lock', { clicks: 2 });
+add('two#bypass-oneclick', 'lock', (r) => r.left.length === 1 && r.mode === 'lock', { clicks: 2, bypass: true });
+
+// Guard mode: scripts and frames may not take the tab to another site.
+for (const page of ['href', 'assign', 'listedscript']) add(page, 'guard', stays);
+add('iframetop', 'guard', stays, { inFrame: true });
+add('late', 'guard', stays, { noClick: true, wait: 5000 });
+add('auto#typed', 'guard', followed, { typed: '/auto' });
+add('tracked', 'guard', followed);
+add('postpay', 'guard', followed);
+add('href#off', 'guard', followed, { settings: { guardRedirects: false } });
+// A tab caught once gets no more script windows, so the next attempt does not flash.
+add('aboutblank#repeat', 'guard', (r) => r.created === 1 && r.left.length === 0, { clicks: 2, settings: { panicShield: false } });
+for (const page of ['aboutblank', 'samehop', 'samesite']) add(page + '#strict', 'guard', noTab, { settings: { strictPopups: true } });
+// Bundled popup list, tracking parameters, redirect pages.
+add('listedpopup', 'guard', (r) => noTab(r) && r.feed.includes('blocklist'));
+add('listedpopup#off', 'guard', oneTab, { settings: { popupList: false } });
+add('tracking', 'guard', (r) => r.main === 'http://other.test/landed?id=2');
+add('tracking#off', 'guard', (r) => r.main.includes('utm_source=a'), { settings: { stripTracking: false } });
+add('skip', 'guard', (r) => r.main === 'http://third.test/landed' && !r.requested.includes('other.test/redirect'), { seeRequests: true });
+add('share', 'guard', (r) => r.main.startsWith('http://other.test/intent/share'));
+// Clipboard. The title becomes "copied" when the page's own handler gets to run.
+for (const page of ['cliphidden', 'clipfake', 'clipunseen', 'clipapi']) {
+  add(page, 'guard', (r) => r.feed.includes('clipboard') && r.title !== 'copied');
+}
+for (const page of ['clipshown', 'clipplain']) add(page, 'guard', (r) => !r.feed.includes('clipboard') && r.title === 'copied');
+// Traps.
+add('backtrap', 'guard', (r) => Number(r.title) <= 2 && r.feed.includes('history-trap'), { noClick: true });
+add('spa', 'guard', (r) => r.title === '/spa/next' && !r.feed.includes('history-trap'));
+add('notify', 'guard', (r) => r.title === 'answer:default' && r.feed.includes('notification'), { noClick: true });
+add('fullpage', 'guard', (r) => r.title === 'normal' && r.feed.includes('fullscreen'));
+add('fullbutton', 'guard', (r) => r.title === 'full' && !r.feed.includes('fullscreen'));
+add('dialogs', 'guard', (r) => r.dialogs === 3 && r.title === 'done', { answerDialogs: true });
+add('drop', 'guard', (r) => r.feed.includes('download'));
+add('autodrop', 'guard', (r) => r.feed.includes('download'), { noClick: true });
+add('exportfile', 'guard', (r) => !r.feed.includes('download'));
+// open() borrowed from javascript: frames, and links the page layer must recognise or cannot see.
+for (const page of ['jsframe', 'jsframehtml']) for (const mode of ['lock', 'guard']) add(page, mode, noTab);
+add('writtenframe', 'lock', noTab);
+add('writtenframe', 'guard', nothingLeft);
+add('svglink', 'guard', oneTab);
+add('svglink', 'lock', noTab);
+add('sandboxlink', 'guard', oneTab);
+add('declshadow', 'guard', (r) => r.left.length === 0 && r.feed.includes('tab-kill'));
+
+let failed = 0;
+try {
+  const session = await send('session.new', { capabilities: { alwaysMatch: { unhandledPromptBehavior: { default: 'ignore' } } } });
+  console.log('Firefox', session.capabilities.browserVersion, control ? '(control: no extension)' : '');
+  await send('session.subscribe', { events: ['browsingContext.contextCreated', 'browsingContext.userPromptOpened'] });
+  if (!control) {
+    await send('webExtension.install', { extensionData: { type: 'path', path: extensionDir } });
+    await sleep(1500);
+    settingsPage = (await send('browsingContext.create', { type: 'tab' })).context;
+    // Extension pages do not report load events over BiDi, so poll until the API is there.
+    await send('browsingContext.navigate', { context: settingsPage, url: `moz-extension://${UUID}/ui/options/options.html`, wait: 'none' });
+    let ready = false;
+    for (let i = 0; i < 40 && !ready; i++) {
+      await sleep(250);
+      ready = await evaluate(settingsPage, "!!globalThis.browser?.storage && document.readyState === 'complete'").catch(() => false);
+    }
+    if (!ready) throw new Error('the extension settings page did not load');
+  }
+  for (const c of cases) {
+    if (only && !only.includes(c.name)) continue;
+    const label = `${c.name} [${c.mode}]`;
+    try {
+      const result = await run(c);
+      if (control) console.log('     ', label, JSON.stringify(result));
+      else if (c.expect(result)) console.log('ok  ', label);
+      else { failed++; console.log('FAIL', label, JSON.stringify(result)); }
+    } catch (e) {
+      failed++;
+      console.log('FAIL', label, e.message);
+    }
+  }
+  await send('browser.close').catch(() => {});
+} finally {
+  await sleep(800);
+  proc.kill();
+  site.close();
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

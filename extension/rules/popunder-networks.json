@@ -1,0 +1,46 @@
+[
+  {
+    "id": 1,
+    "priority": 2,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "popads.net",
+        "popcash.net",
+        "propellerads.com",
+        "propellerclick.com",
+        "onclickads.net",
+        "onclicka.com",
+        "clickadu.com",
+        "adsterra.com",
+        "hilltopads.net",
+        "popunder.net",
+        "popmyads.com",
+        "adcash.com",
+        "exoclick.com",
+        "trafficjunky.net",
+        "juicyads.com",
+        "ad-maven.com",
+        "admaven.com",
+        "richpush.co",
+        "pushground.com",
+        "zeropark.com",
+        "clickaine.com",
+        "monetag.com",
+        "highperformanceformat.com",
+        "profitablecpmrate.com",
+        "effectivegatecpm.com",
+        "onclickperformance.com",
+        "terraclicks.com",
+        "popin.cc"
+      ],
+      "resourceTypes": [
+        "main_frame",
+        "sub_frame",
+        "script"
+      ]
+    }
+  }
+]

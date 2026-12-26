@@ -1,0 +1,87 @@
+{
+  "manifest_version": 3,
+  "name": "TabLock Shield",
+  "short_name": "TabLock",
+  "version": "1.0.0",
+  "description": "Stops popups, popunders, forced tabs, redirects and click-hijack overlays. 100% local, zero telemetry.",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tablock-shield@local.extension",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "permissions": ["storage", "tabs", "webNavigation", "webRequest", "declarativeNetRequest", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background/index.js",
+    "scripts": ["background/index.js"],
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "main/core.js",
+        "main/popup-list.js",
+        "main/popups.js",
+        "main/links.js",
+        "main/forms.js",
+        "main/navigation.js",
+        "main/clipboard.js",
+        "main/traps.js",
+        "main/boot.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "shared/unwrap.js",
+        "content/bridge.js",
+        "content/overlay.js",
+        "content/xray.js",
+        "content/feedback.js",
+        "content/skip.js",
+        "content/picker.js",
+        "content/start.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "popunder_networks", "enabled": true, "path": "rules/popunder-networks.json" },
+      { "id": "popup_list", "enabled": true, "path": "rules/popup-list.json" },
+      { "id": "tracking", "enabled": true, "path": "rules/tracking.json" }
+    ]
+  },
+  "web_accessible_resources": [{ "resources": ["ui/blocked/blocked.html"], "matches": ["<all_urls>"] }],
+  "action": {
+    "default_title": "TabLock Shield",
+    "default_popup": "ui/popup/popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "options_ui": { "page": "ui/options/options.html", "open_in_tab": true },
+  "commands": {
+    "toggle-lockdown": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Toggle Lockdown Mode on the current tab"
+    },
+    "smart-bypass": {
+      "suggested_key": { "default": "Alt+Shift+Y" },
+      "description": "Allow next click (Smart Bypass)"
+    },
+    "toggle-xray": {
+      "suggested_key": { "default": "Alt+Shift+U" },
+      "description": "Toggle Ghost Overlay X-Ray"
+    }
+  }
+}

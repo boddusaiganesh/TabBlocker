@@ -1,0 +1,129 @@
+# TabLock Shield
+
+Stops popups, popunders, forced tabs, redirects and click-hijack overlays.
+Manifest V3, vanilla JavaScript, no build step, no servers, no telemetry. MIT licensed.
+
+## Install
+
+### Chrome, Brave, Edge, Opera, Vivaldi, Arc (version 121+)
+1. Unzip the download (keep the folder; the browser loads it from there).
+2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`, ...).
+3. Turn on **Developer mode**.
+4. Click **Load unpacked** and select the folder that contains `manifest.json`.
+5. Pin TabLock Shield to the toolbar. Reload tabs that were already open.
+
+### Firefox (version 128+)
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on** and pick `manifest.json`.
+3. If the popup says site access is not granted, click **Grant access**.
+
+Temporary add-ons are removed when Firefox restarts. For a permanent install, have the ZIP
+signed for free at addons.mozilla.org (self-distribution), or use Developer Edition/Nightly
+with `xpinstall.signatures.required` set to `false`.
+
+## How it protects
+| Layer | Where | What it does |
+|---|---|---|
+| 1 Page interception | `main/` | `window.open`, `showModalDialog`, `target=_blank`, synthetic and detached anchor clicks, forms, iframe-borrowed `open`, leave-page traps |
+| 2 Tab killer | `background/guard.js` | Closes forced tabs that slip past the page layer |
+| 3 Domain lock | `main/navigation.js`, `background/network.js` | Navigation API cancel, plus a network rule for server redirects |
+| 4 Overlay neutralizer | `content/overlay.js` | Disarms invisible click-catching layers |
+
+### Modes
+- **Guard** (default, "Balanced"): your clicks on links and the site's own popups work. Popups that
+  scripts aim at other sites, script and frame redirects to other sites, and invisible overlays are
+  blocked. A burst triggers **Panic Auto-Shield**.
+- **Lockdown** ("Strict" when on everywhere): no new tabs or script redirects, except your own
+  Ctrl/Cmd/middle clicks and trusted sign-in or payment domains.
+- **Domain lock** (optional): the tab may not leave its root domain. The address bar still works.
+
+## Extra guards
+Each can be switched off under Settings → Protection.
+
+| Guard | What it does |
+|---|---|
+| Clipboard hijack | Stops fake "prove you are human" pages putting a command on your clipboard |
+| Forced downloads | Stops scripts starting a program or installer download by themselves |
+| Notification nagging | Answers prompts made on page load, or by a page that already had something blocked |
+| Screen take-over | Stops full screen from a stray click, and endless dialog loops |
+| Back button | Stops pages adding history entries you did not click for |
+| Redirect pages | Goes straight to the address inside a "you are leaving" link |
+| Tracking parameters | Drops `utm_…`, `fbclid`, `gclid` and similar |
+| Popup list | About 2,500 popup destinations taken from EasyList |
+
+**Hide element** in the popup removes anything you click from a site for good.
+
+## Other features
+First-run Balanced or Strict choice, Always allow / Always block, Smart Bypass, Ghost Overlay X-Ray,
+decoy windows, grouped blocked feed, threat score, per-method statistics, link destination preview,
+regex rules, JSON profiles.
+
+## Shortcuts
+`Alt+Shift+L` lock tab · `Alt+Shift+Y` allow next click · `Alt+Shift+U` X-Ray
+
+## Layout
+```
+manifest.json
+main/        MAIN-world interceptors (document_start)
+content/     isolated-world bridge, overlays, X-Ray, toasts
+background/  state, policy distribution, tab killer, network rules, actions, messages
+shared/      API compat, domains, policy, storage, constants
+ui/          popup, options dashboard, blocked page
+rules/       static declarativeNetRequest lists
+icons/
+```
+
+## Known limits
+- Scripts cannot override `location`. Same-tab redirects are cancelled with the Navigation API
+  (Chromium, Firefox 147+). Frames from other sites are sandboxed, so the browser refuses their
+  redirects. For server redirects under Lockdown, the tab is sent back and may flash.
+- On Firefox older than 147, Guard cannot stop a page's own script redirects. Lockdown sends the tab
+  back.
+- Guard mode lets a page redirect during its first 4 seconds if you have not clicked or typed yet,
+  because redirector and sign-in pages work that way. Listed popup destinations are blocked even then.
+- Guard mode does not stop a server redirect through the site's own address (except to a listed popup
+  destination). Lockdown or Domain Lock does.
+- Guard mode may block a redirect you wanted, such as a button that sends you to another site with a
+  script. It appears in the blocked feed with **Open here**.
+- Sandboxed frames cannot move the tab even when you click a link in them, and some browsers will not
+  show a PDF embedded from another site. Pause the site if something like that breaks.
+- A script window opened blank, or on the site itself, shows for a moment before it is closed; the
+  tab then gets no more of them. **No script-opened windows at all** stops the first one too, but
+  also breaks print and some payment windows.
+- A server redirect stopped by the network guard shows TabLock's "Redirect blocked" page.
+- A forced tab that evades the page layer may appear for a split second before it is closed. That
+  includes a real link the page layer cannot see, such as one in a closed shadow root written in
+  HTML: use **Open once** in the blocked feed.
+- No extension can run on `chrome://`, `about:` or extension store pages.
+- Guard mode blocks some wanted popups too, such as share buttons that open another site. Use
+  **Allow next click**, or **Always allow** in the blocked feed.
+- In Lockdown, a sign-in or payment flow through a domain that is not on the trusted list can be
+  sent back. Add the domain, or use **Allow next click**.
+- A link whose own click handler rewrites its address after TabLock has checked it is only caught
+  by Lockdown.
+- Tabs that were already open when you install are protected fully only after a reload.
+- No blocker is perfect.
+
+## Privacy
+Settings and history are stored only in `storage.local`. The extension makes no network requests.
+
+## License
+MIT. Copyright (c) 2026 TabLock Shield contributors.
+
+`main/popup-list.js` and `rules/popup-list.json` are generated from [EasyList](https://easylist.to/)
+by The EasyList authors and are licensed
+[CC BY-SA 3.0](https://easylist.to/pages/licence.html) instead. Regenerate them with
+`node scripts/make-popup-list.mjs`.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions: The above copyright notice and this
+permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

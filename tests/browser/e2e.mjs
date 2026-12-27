@@ -652,8 +652,7 @@ try {
     await evaluate(extensionsPage, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })').catch(() => {});
     const problems = await evaluate(extensionsPage, `chrome.developerPrivate.getExtensionsInfo({includeDisabled:true,includeTerminated:true}).then(l=>l.filter(e=>e.name.startsWith('TabLock')).flatMap(e=>[...e.installWarnings,...e.manifestErrors.map(m=>m.message),...e.runtimeWarnings]))`).catch(() => null);
     // One manifest serves every browser: Chrome ignores the Firefox background key but says so.
-    const unexpected = problems?.filter((text) => !text.includes("'background.scripts' requires manifest version of 2"));
-    if (problems) report(unexpected.length === 0, 'no unexpected manifest or install warnings', JSON.stringify(unexpected));
+    if (problems) report(problems.length === 0, 'no manifest or install warnings', JSON.stringify(problems));
     await evaluate(control, `chrome.storage.local.set({settings:{lockEverything:true,panicSeconds:9}})`);
     await sleep(500);
     await quit();

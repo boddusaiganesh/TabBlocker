@@ -13,9 +13,13 @@ Manifest V3, vanilla JavaScript, no build step, no servers, no telemetry. MIT li
 5. Pin TabLock Shield to the toolbar. Reload tabs that were already open.
 
 ### Firefox (version 128+)
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on** and pick `manifest.json`.
-3. If the popup says site access is not granted, click **Grant access**.
+1. Run `npm run build:firefox` (Node 22+). It writes the Firefox copy to `dist/firefox`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on** and pick `dist/firefox/manifest.json`.
+4. If the popup says site access is not granted, click **Grant access**.
+
+Run step 1 again after updating the code. Do not load the `extension` folder in Firefox: it runs the
+background differently from Chrome, so the two need different manifests.
 
 Temporary add-ons are removed when Firefox restarts. For a permanent install, have the ZIP
 signed for free at addons.mozilla.org (self-distribution), or use Developer Edition/Nightly
@@ -84,7 +88,7 @@ extension/     the extension itself: load this folder in the browser
   ui/          popup, settings pages, blocked page
   rules/       static declarativeNetRequest lists
   icons/
-scripts/       regenerate the icons, domain suffixes and popup list
+scripts/       make the Firefox copy; regenerate the icons, domain suffixes and popup list
 tests/         unit and real-browser tests
 ```
 The paths in the table under "How it protects" are inside `extension/`.

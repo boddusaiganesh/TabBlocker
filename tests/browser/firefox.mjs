@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startSite, sleep, LISTED } from './harness.mjs';
+import { makeFirefox } from '../../scripts/make-firefox.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const firefoxExe = process.env.FIREFOX_PATH || [
@@ -17,7 +18,6 @@ const firefoxExe = process.env.FIREFOX_PATH || [
   '/usr/bin/firefox',
 ].find((p) => fs.existsSync(p));
 if (!firefoxExe) throw new Error('No Firefox found. Set FIREFOX_PATH.');
-const extensionDir = path.resolve(process.env.EXT_DIR || path.join(here, '../../extension'));
 const control = !!process.env.NO_EXT;
 const only = process.argv[2]?.split(',');
 
@@ -26,6 +26,9 @@ const { u, strip } = site;
 const UUID = '11111111-2222-3333-4444-555555555555';
 
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tablock-ff-'));
+// The same files as Chrome's, with Firefox's manifest.
+const source = process.env.EXT_DIR || path.join(here, '../../extension');
+const extensionDir = makeFirefox(path.join(workDir, 'extension'), path.resolve(source));
 const prefs = {
   // Test downloads stay in the temporary folder, never in the person's own Downloads.
   'browser.download.folderList': 2,

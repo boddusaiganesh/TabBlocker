@@ -18,7 +18,7 @@ function freshTab() {
   return {
     tabLock: null, unlocked: '', panic: false, bypass: null, xray: false,
     root: '', committedRoot: '', committedUrl: '', activeLockRoot: null, locked: false, allowUntil: 0, downloadUntil: 0,
-    request: null, intent: null, leash: null, frameRoots: [], rule: 0, frameHome: '', repeat: false,
+    request: null, intent: null, leash: null, frameRoots: [], rule: 0, frameHome: '', framesFree: false, repeat: false,
     count: 0, score: 0, feed: [], strikes: [], grants: [], suspects: [], children: []
   };
 }
@@ -28,9 +28,9 @@ export function getTab(tabId) {
   return tabs.get(tabId);
 }
 
-/** First of the two session-rule ids this tab owns. Tab ids are too large to build ids from. */
+/** First of the three session-rule ids this tab owns. Tab ids are too large to build ids from. */
 export function ruleBase(tab) {
-  if (!tab.rule) tab.rule = Math.max(0, ...[...tabs.values()].map((t) => t.rule)) + 2;
+  if (!tab.rule) tab.rule = Math.max(0, ...[...tabs.values()].map((t) => t.rule)) + 3;
   return tab.rule;
 }
 

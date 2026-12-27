@@ -69,6 +69,7 @@ export async function startSite() {
       server: button(`location.href='/302'`),
       iframetop: frame('/topjack'),
       iframeopen: frame('/popframe'),
+      bankframe: frame('/bank'),
       // things that must keep working
       samelink: page(`<a id="go" href="/landed">go</a>`),
       extlink: page(`<a id="go" href="${other}">go</a>`),
@@ -125,6 +126,9 @@ export async function startSite() {
       picky: page(`<div id="promo" style="position:absolute;left:20px;top:20px;width:200px;height:60px;background:#c33">promo</div>`),
     };
     if (path === '/topjack') return button(`top.location.href='${third}'`);
+    // A bank's frame sends the visitor back to the shop, whose page then moves the whole tab to the receipt.
+    if (path === '/bank') return page(`<script>setTimeout(()=>location.href='${u('site', '/returned')}',1500)</script>`);
+    if (path === '/returned') return page(`<script>top.location.href='${u('site', '/landed')}'</script>`);
     if (path === '/popframe') return button(`window.open('${other}')`);
     if (path === '/hijack') return page(`<script>setTimeout(()=>{if(opener)opener.location='${third}'},300)</script>popup`);
     if (path === '/landed') return page('landed');

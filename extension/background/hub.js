@@ -15,6 +15,7 @@ export function policyFor(tabId, url) {
       tab.activeLockRoot = policy.lockRoot;
       tab.locked = policy.mode === 'lock';
       tab.frameHome = policy.mode === 'off' ? '' : policy.siteRoot;
+      tab.framesFree = policy.mode === 'off';
     }
   }
   return policy;

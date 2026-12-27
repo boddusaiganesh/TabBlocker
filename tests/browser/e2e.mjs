@@ -311,6 +311,37 @@ add('href#off', 'guard', followed, { settings: { guardRedirects: false } });
 // A tab caught once gets no more script windows, so the next attempt does not flash.
 add('aboutblank#repeat', 'guard', (r) => r.created === 1 && r.left.length === 0, { clicks: 2, settings: { panicShield: false } });
 for (const page of ['aboutblank', 'samehop', 'samesite']) add(page + '#strict', 'guard', noTab, { settings: { strictPopups: true } });
+// The rule that stops a frame moving the tab must be there even before the tab's own rule is.
+const toThird = (r) => r.moved === 'http://third.test/landed';
+const reloadFrameAndClick = async ({ session, targetId }) => {
+  await evaluate(session, "void (document.querySelector('iframe').src += '')");
+  await sleep(1200);
+  await click(session);
+  await sleep(1500);
+  return { moved: strip((await targets()).find((t) => t.targetId === targetId).url) };
+};
+add('iframetop#before-tab-rule', 'guard', (r) => r.moved === 'http://site.test/iframetop', {
+  noClick: true,
+  after: async (context) => {
+    await evaluate(control, `chrome.declarativeNetRequest.getSessionRules()
+      .then((rules) => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map((r) => r.id) }))`);
+    return reloadFrameAndClick(context);
+  },
+});
+// Where frames may move the tab: the site is Off, a pattern rule turns it off, or a click is allowed.
+for (const [name, lists] of [
+  ['site-off', { allowed: ['site.test'] }],
+  ['pattern-off', { rules: [{ id: '1', type: 'allow', pattern: 'site\\.test', enabled: true }] }],
+]) add('iframetop#' + name, 'guard', toThird, { noClick: true, lists, after: reloadFrameAndClick });
+add('iframetop#allowed-click', 'guard', toThird, {
+  noClick: true,
+  after: async (context) => {
+    await ask({ type: 'ui:bypass', tabId: context.tabId });
+    await sleep(300);
+    return reloadFrameAndClick(context);
+  },
+});
+add('bankframe', 'guard', (r) => r.main === 'http://site.test/landed', { noClick: true });
 // Bundled popup list, tracking parameters, redirect pages.
 add('listedpopup', 'guard', (r) => noTab(r) && r.feed.includes('blocklist'));
 add('listedpopup#off', 'guard', oneTab, { settings: { popupList: false } });

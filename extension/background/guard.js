@@ -153,6 +153,7 @@ async function onRequest({ tabId, frameId, requestId, url, initiator, originUrl 
   // Have the frame rule in place before the new page starts loading its frames.
   const status = siteStatus(config, tab, url);
   tab.frameHome = status.mode === 'off' ? '' : status.root;
+  tab.framesFree = status.mode === 'off';
   syncTabGuard(tabId);
   tab.request = {
     id: requestId,

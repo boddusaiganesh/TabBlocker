@@ -79,17 +79,26 @@ export function mountPopup(root, bridge) {
   /* ---------- Tools ---------- */
   const bypassText = el('span');
   const bypass = el('button', { type: 'button', class: 'btn primary', title: 'Alt+Shift+Y', onclick: () => act({ type: 'ui:bypass' }) }, icon('cursor'), bypassText);
+  const pickText = el('span');
   const pick = el('button', {
     type: 'button',
     class: 'btn',
-    title: 'Click something on the page to hide it on this site',
     onclick: async () => {
-      await act({ type: 'ui:pick' });
-      bridge.close?.(); // the picker needs the page
+      const next = await act({ type: 'ui:pick' });
+      if (next?.picking) bridge.close?.(); // the picker needs the page
     }
-  }, icon('eyeOff'), 'Hide');
+  }, icon('eyeOff'), pickText);
   const xray = el('button', { type: 'button', class: 'btn', title: 'Highlight suspicious layers (Alt+Shift+U)', onclick: () => act({ type: 'ui:xray' }) }, icon('scan'), 'X-Ray');
   const tools = el('div', { class: 'tools' }, bypass, pick, xray);
+
+  /* ---------- Hidden elements ---------- */
+  const hiddenText = el('span', { class: 'grow' });
+  const hiddenList = el('ul');
+  const hidden = el('details', { class: 'card hidden-list' },
+    el('summary', {}, icon('eyeOff'), hiddenText, el('span', { class: 'muted' }, 'Unhide')),
+    hiddenList,
+    el('button', { type: 'button', class: 'btn sm ghost', onclick: () => act({ type: 'ui:unhide' }) }, 'Unhide all')
+  );
 
   /* ---------- Blocked list ---------- */
   const count = el('span', { class: 'badge' });
@@ -100,7 +109,7 @@ export function mountPopup(root, bridge) {
     el('strong', {}, 'Nothing blocked yet'), el('span', {}, 'Blocked popups and redirects show up here.'));
 
   const banners = el('div', { class: 'banners' });
-  const body = el('div', { class: 'pop-body' }, banners, site, tools, feedHead, feed, empty);
+  const body = el('div', { class: 'pop-body' }, banners, site, tools, hidden, feedHead, feed, empty);
   const browserPage = el('div', { class: 'empty' }, icon('globe'),
     el('strong', {}, 'Browser page'),
     el('span', {}, 'Browsers do not let extensions run here. Open a website to see its protection.'));
@@ -306,7 +315,18 @@ export function mountPopup(root, bridge) {
     domainSwitch.setAttribute('aria-checked', String(state.domainLock));
 
     bypass.disabled = !s.enabled || (mode === 'off' && !state.bypass);
-    pick.disabled = mode === 'off';
+    pick.disabled = mode === 'off' && !state.picking;
+    pick.classList.toggle('on', state.picking);
+    pick.setAttribute('aria-pressed', String(state.picking));
+    pick.title = state.picking ? 'Stop picking and leave the page as it is' : 'Click something on the page to hide it on this site';
+    pickText.textContent = state.picking ? 'Stop hiding' : 'Hide';
+    hidden.hidden = !state.hidden.length;
+    hiddenText.textContent = `${state.hidden.length} hidden on this site`;
+    redraw('hidden', state.hidden.map((h) => h.selector).join('\n'), () => hiddenList.replaceChildren(...state.hidden.map((h) =>
+      el('li', {},
+        el('span', { class: 'grow ellipsis', title: h.selector }, h.label || h.selector),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => act({ type: 'ui:unhide', selector: h.selector }) }, 'Unhide'))
+    )));
     xray.disabled = !s.enabled;
     xray.classList.toggle('on', state.xray);
     xray.setAttribute('aria-pressed', String(state.xray));

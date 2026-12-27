@@ -52,7 +52,11 @@ export function normalizeLists(input = {}) {
     trusted: domains(input?.trusted),
     rules,
     hidden: (Array.isArray(input?.hidden) ? input.hidden : [])
-      .map((h) => ({ domain: cleanDomain(h?.domain), selector: h?.selector }))
+      .map((h) => ({
+        domain: cleanDomain(h?.domain),
+        selector: h?.selector,
+        label: typeof h?.label === 'string' ? h.label.slice(0, 60) : ''
+      }))
       .filter((h) => h.domain && isSafeSelector(h.selector))
       .slice(0, 500)
   };

@@ -60,7 +60,9 @@ Each can be switched off under Protection.
 | Tracking parameters | Drops `utm_…`, `fbclid`, `gclid` and similar |
 | Popup list | About 2,500 popup destinations taken from EasyList |
 
-**Hide** in the popup removes anything you click from a site; undo it under Sites.
+**Hide** removes anything you click from a site, such as a banner or an ad box, and remembers it. It
+only changes what you see. While picking, leave with **Esc**, **Cancel**, or **Stop hiding** in the
+popup. To bring something back, open the popup and choose **Unhide**, or use Sites in the settings.
 
 ## Other features
 First-run Balanced or Strict choice, Always allow / Always block, Smart Bypass, Ghost Overlay X-Ray,

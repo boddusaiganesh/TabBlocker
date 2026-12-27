@@ -40,6 +40,13 @@
     return parts.join('>');
   }
 
+  // What the person will recognise it by later: its words, or what kind of thing it is.
+  const KINDS = { img: 'Image', video: 'Video', iframe: 'Embedded frame', canvas: 'Drawing', svg: 'Graphic' };
+  function labelFor(element) {
+    const words = element.innerText || element.getAttribute('aria-label') || element.getAttribute('alt') || '';
+    return words.replace(/\s+/g, ' ').trim().slice(0, 60) || KINDS[element.localName] || 'Page block';
+  }
+
   let host = null;
   let stop = () => {};
 
@@ -73,6 +80,8 @@
     });
     root.append(outline, bar);
     document.documentElement.append(host);
+    // Esc must reach this document even when the last click was inside an embedded player.
+    cancel.focus({ preventScroll: true });
 
     const under = (event) =>
       document.elementsFromPoint(event.clientX, event.clientY)
@@ -91,8 +100,10 @@
       stop();
       if (!target) return;
       const selector = selectorFor(target);
+      const label = labelFor(target); // read before it disappears
       applyHidden([...(TLS.policy?.hidden ?? []), selector]);
-      TLS.send({ type: 'page:hide', selector });
+      TLS.send({ type: 'page:hide', selector, label });
+      TLS.feedback.note('Hidden on this site', 'Unhide it from the TabLock button', 3200);
     };
     const key = (event) => {
       if (event.key !== 'Escape') return;
@@ -110,7 +121,15 @@
   }
 
   TLS.picker = {
-    start,
+    get active() {
+      return !!host;
+    },
+    /** The popup's Hide button: on, then off again. */
+    toggle() {
+      if (host) stop();
+      else start();
+      return !!host;
+    },
     boot() {
       TLS.onPolicy((policy) => applyHidden(policy.mode === 'off' ? [] : policy.hidden));
     }

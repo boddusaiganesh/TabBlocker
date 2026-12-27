@@ -1,7 +1,7 @@
 // Message router. Page messages may only affect their own tab; control messages
 // are accepted exclusively from this extension's own pages.
 import { api, safe } from '../shared/api.js';
-import { isWebUrl, hostOf, rootDomain } from '../shared/domain.js';
+import { isWebUrl, hostOf, rootDomain, inList } from '../shared/domain.js';
 import { siteStatus, bypassActive } from '../shared/policy.js';
 import { config, getTab, persist } from './state.js';
 import { record } from './recorder.js';
@@ -50,7 +50,7 @@ async function fromPage(message, sender) {
       tab.intent = { url: String(message.url), until: Date.now() + 15000 };
       return {};
     case 'page:hide':
-      if (sender.frameId === 0) await actions.hideElement(tabId, message.selector);
+      if (sender.frameId === 0) await actions.hideElement(tabId, message.selector, message.label);
       return {};
     case 'page:consume-bypass':
       await actions.consumeBypass(tabId);
@@ -97,6 +97,8 @@ async function popupState(tabId) {
     score: tab.score,
     total: config.stats.total,
     feed: tab.feed,
+    picking: isWebUrl(url) && (await actions.isPicking(tabId)),
+    hidden: config.lists.hidden.filter((h) => inList(status.host, [h.domain])),
     settings: config.settings
   };
 }
@@ -122,7 +124,10 @@ async function fromExtension(message) {
       await actions.nukeOverlays(tabId);
       break;
     case 'ui:pick':
-      await actions.startPicker(tabId);
+      await actions.togglePicker(tabId);
+      break;
+    case 'ui:unhide':
+      await actions.unhide(tabId, message.selector);
       break;
     case 'ui:open':
       await actions.openBlocked(message.url, message.active);

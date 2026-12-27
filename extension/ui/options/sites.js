@@ -152,7 +152,7 @@ function hiddenElements() {
     empty: () => 'Nothing hidden yet.',
     columns: [
       { label: 'Site', width: 220, value: (h) => h.domain, cell: (h) => el('div', { class: 'ellipsis' }, h.domain) },
-      { label: 'Element', cell: (h) => el('div', { class: 'ellipsis mono', title: h.selector }, h.selector) },
+      { label: 'Element', cell: (h) => el('div', { class: h.label ? 'ellipsis' : 'ellipsis mono', title: h.selector }, h.label || h.selector) },
       {
         label: '',
         width: 120,
@@ -163,12 +163,12 @@ function hiddenElements() {
             const before = data.lists.hidden;
             await setLists({ hidden: before.filter((x) => x.domain !== h.domain || x.selector !== h.selector) });
             table.draw();
-            say('Element will show again', async () => {
+            say('Element is visible again', async () => {
               await setLists({ hidden: before });
               table.draw();
             });
           }
-        }, 'Show again')
+        }, 'Unhide')
       }
     ]
   });

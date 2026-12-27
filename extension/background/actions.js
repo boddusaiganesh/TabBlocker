@@ -102,14 +102,26 @@ export async function setXray(tabId, on) {
 
 export const nukeOverlays = (tabId) => safe(() => api.tabs.sendMessage(tabId, { type: 'xray:nuke' }));
 
-export const startPicker = (tabId) => safe(() => api.tabs.sendMessage(tabId, { type: 'pick:start' }, { frameId: 0 }));
+const askPicker = async (tabId, type) => !!(await safe(() => api.tabs.sendMessage(tabId, { type }, { frameId: 0 })))?.picking;
+export const togglePicker = (tabId) => askPicker(tabId, 'pick:toggle');
+export const isPicking = (tabId) => askPicker(tabId, 'pick:status');
 
-export async function hideElement(tabId, selector) {
+export async function hideElement(tabId, selector, label) {
   const ctx = await context(tabId);
   if (!ctx || !isSafeSelector(selector)) return;
   const domain = ctx.status.root;
   const others = config.lists.hidden.filter((h) => h.domain !== domain || h.selector !== selector);
-  config.lists.hidden = [...others, { domain, selector }];
+  config.lists.hidden = [...others, { domain, selector, label: String(label ?? '') }];
+  await commitLists();
+}
+
+/** Shows one hidden element of this tab's site again, or all of them. */
+export async function unhide(tabId, selector) {
+  const ctx = await context(tabId);
+  if (!ctx) return;
+  config.lists.hidden = config.lists.hidden.filter(
+    (h) => !inList(ctx.status.host, [h.domain]) || (selector && h.selector !== selector)
+  );
   await commitLists();
 }
 

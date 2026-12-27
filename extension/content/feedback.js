@@ -48,21 +48,24 @@
   let toastTimer = 0;
   let preview = null;
 
+  function show(title, detail, ms) {
+    toast?.remove();
+    clearTimeout(toastTimer);
+    const lines = document.createElement('div');
+    lines.style.cssText = 'display:flex;flex-direction:column;min-width:0';
+    lines.append(text(title, 'font-weight:650'), text(detail, 'color:#a2a4b2'));
+    toast = mount('right:16px;bottom:16px', text('🛡', 'flex:none;color:#a99dff;font-size:17px'), lines);
+    toastTimer = setTimeout(() => toast?.remove(), ms);
+  }
+
   TLS.feedback = {
+    /** Confirms something the person just did, so it shows even with block notes off. */
+    note: show,
     blocked(data) {
       if (!TLS.policy?.toasts) return;
-      toast?.remove();
-      clearTimeout(toastTimer);
-      const lines = document.createElement('div');
-      lines.style.cssText = 'display:flex;flex-direction:column;min-width:0';
       // A clipboard "address" is the command itself, so it is never shown.
       const where = data.method === 'clipboard' ? '' : hostName(data.url);
-      lines.append(
-        text(`${NAMES[data.method] ?? 'Something'} blocked`, 'font-weight:650'),
-        text((where ? where + ' · ' : '') + 'see the toolbar icon', 'color:#a2a4b2')
-      );
-      toast = mount('right:16px;bottom:16px', text('🛡', 'flex:none;color:#a99dff;font-size:17px'), lines);
-      toastTimer = setTimeout(() => toast?.remove(), 2600);
+      show(`${NAMES[data.method] ?? 'Something'} blocked`, (where ? where + ' · ' : '') + 'see the toolbar icon', 2600);
     },
     start() {
       addEventListener(

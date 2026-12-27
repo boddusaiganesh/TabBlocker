@@ -4,11 +4,12 @@
   if (!TLS || TLS.started) return;
   TLS.started = true;
 
-  TLS.api.runtime.onMessage.addListener((message) => {
+  TLS.api.runtime.onMessage.addListener((message, _sender, reply) => {
     if (message?.type === 'policy:update') TLS.applyPolicy(message.policy);
     else if (message?.type === 'xray:state') TLS.xray.set(message.on);
     else if (message?.type === 'xray:nuke') TLS.xray.nuke();
-    else if (message?.type === 'pick:start') TLS.picker.start();
+    else if (message?.type === 'pick:toggle') reply({ picking: TLS.picker.toggle() });
+    else if (message?.type === 'pick:status') reply({ picking: TLS.picker.active });
   });
 
   TLS.overlay.start();

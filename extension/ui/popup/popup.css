@@ -19,6 +19,15 @@ body { width: 372px; height: 600px; overflow: hidden; }
 .tools { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 6px; flex: none; }
 .tools .btn { padding: 0 6px; min-height: 34px; font-size: 12px; }
 .tools .btn.on { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.hidden-list { font-size: 12px; }
+.hidden-list summary { display: flex; align-items: center; gap: 8px; padding: 7px 11px; cursor: pointer; list-style: none; }
+.hidden-list summary::-webkit-details-marker { display: none; }
+.hidden-list summary > .icon { color: var(--muted); }
+.hidden-list summary::after { content: '▾'; color: var(--muted); }
+.hidden-list[open] summary::after { content: '▴'; }
+.hidden-list ul { list-style: none; max-height: 112px; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
+.hidden-list li { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 11px; }
+.hidden-list > .btn { margin: 0 6px 6px; }
 .banner { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; flex: none; font-size: 12px; }
 .banner.warn { background: var(--warn-soft); }
 .banner.warn > .icon { color: var(--warn); }

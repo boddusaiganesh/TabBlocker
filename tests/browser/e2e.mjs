@@ -323,7 +323,8 @@ add('open#grouped', 'lock', (r) => r.times === 2, {
   clicks: 2,
   after: async ({ tabId }) => ({ times: (await ask({ type: 'ui:state', tabId })).feed[0]?.count }),
 });
-add('picky', 'guard', (r) => r.picked === 'none' && r.again === 'none' && r.saved === '#promo' && r.cancelled === 'block', {
+add('picky', 'guard', (r) => r.picked === 'none' && r.again === 'none' && r.saved === '#promo' && r.cancelled === 'block'
+  && r.on === true && r.off === false && r.listed === 'promo' && r.unhidden === 'block' && r.left === 0, {
   noClick: true,
   after: async ({ session, tabId }) => {
     const shown = () => evaluate(session, "getComputedStyle(document.getElementById('promo')).display");
@@ -334,6 +335,9 @@ add('picky', 'guard', (r) => r.picked === 'none' && r.again === 'none' && r.save
     await click(session);
     await sleep(300);
     const cancelled = await shown();
+    // The popup's button turns picking on, then off again.
+    const on = (await ask({ type: 'ui:pick', tabId })).picking;
+    const off = (await ask({ type: 'ui:pick', tabId })).picking;
     await ask({ type: 'ui:pick', tabId });
     await sleep(300);
     await click(session);
@@ -342,7 +346,11 @@ add('picky', 'guard', (r) => r.picked === 'none' && r.again === 'none' && r.save
     const saved = await evaluate(control, "chrome.storage.local.get('lists').then(d=>d.lists.hidden[0]?.selector)");
     await send('Page.reload', {}, session);
     await sleep(1200);
-    return { cancelled, picked, saved, again: await shown() };
+    const again = await shown();
+    const [entry] = (await ask({ type: 'ui:state', tabId })).hidden;
+    const left = (await ask({ type: 'ui:unhide', tabId, selector: entry.selector })).hidden.length;
+    await sleep(500);
+    return { cancelled, on, off, picked, saved, again, listed: entry.label, left, unhidden: await shown() };
   },
 });
 

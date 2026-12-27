@@ -34,7 +34,8 @@ with `xpinstall.signatures.required` set to `false`.
   scripts aim at other sites, script and frame redirects to other sites, and invisible overlays are
   blocked. A burst triggers **Panic Auto-Shield**.
 - **Lockdown** ("Strict" when on everywhere): no new tabs or script redirects, except your own
-  Ctrl/Cmd/middle clicks and trusted sign-in or payment domains.
+  Ctrl/Cmd/middle clicks and trusted sign-in or payment domains. **No downloads**: any file is
+  cancelled, including "Save image as". To get one, press **Allow next click** and download it again.
 - **Domain lock** (optional): the tab may not leave its root domain. The address bar still works.
 
 ## Using it
@@ -121,6 +122,8 @@ Brave) and `npm run test:firefox` run the extension in a real browser. Node 22+,
 - A link whose own click handler rewrites its address after TabLock has checked it is only caught
   by Lockdown.
 - Tabs that were already open when you install are protected fully only after a reload.
+- The download block cannot see files fetched by a separate download-manager program or by another
+  extension.
 - No blocker is perfect.
 
 ## Privacy

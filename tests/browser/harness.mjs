@@ -115,6 +115,12 @@ export async function startSite() {
       svglink: page(`<svg id="go" viewBox="0 0 200 60"><a href="${other}" target="_blank"><rect width="200" height="60" fill="#ccc"/></a></svg>`),
       sandboxlink: page(`<iframe sandbox="allow-popups" style="position:absolute;left:0;top:0;width:400px;height:200px;border:0" srcdoc="<body style='margin:0'><a target='_blank' href='${other}' style='position:absolute;left:20px;top:20px;width:200px;height:60px;background:#ccc'>go</a>"></iframe>`),
       declshadow: page(`<div id="go"><template shadowrootmode="closed"><a target="_blank" href="${other}" style="${big}">x</a></template></div>`),
+      // downloads, started every way a page can
+      dllink: page(`<a id="go" href="/file">go</a>`),
+      dlscript: button(`location.href='/file'`),
+      dlattr: page(`<a id="go" download="note.txt" href="data:text/plain,hi">go</a>`),
+      dlblob: button(`const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['x']));a.download='note.zip';a.click()`),
+      dlframe: page(`<iframe src="${u('ad', '/dllink')}" style="position:absolute;left:0;top:0;width:400px;height:200px;border:0"></iframe>`),
       // element picker
       picky: page(`<div id="promo" style="position:absolute;left:20px;top:20px;width:200px;height:60px;background:#c33">promo</div>`),
     };
@@ -129,6 +135,9 @@ export async function startSite() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://' + req.headers.host);
     hits.push(url.hostname + url.pathname);
+    if (url.pathname === '/file') {
+      return res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="tablock-test.bin"' }).end('x');
+    }
     if (url.pathname === '/302') return res.writeHead(302, { location: u('other', '/landed') }).end();
     res.writeHead(200, { 'content-type': 'text/html' }).end(route(url.hostname, url.pathname, url.searchParams));
   });

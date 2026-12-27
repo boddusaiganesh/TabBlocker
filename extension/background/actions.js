@@ -29,6 +29,7 @@ export async function setLock(tabId, { on, scope = 'tab', domainLock }) {
   tab.tabLock = null;
   tab.panic = false;
   tab.unlocked = '';
+  tab.downloadUntil = 0;
   if (on) {
     lists.allowed = lists.allowed.filter((d) => !inList(status.host, [d]));
     if (scope === 'site') lists.locked = [...others, { domain: status.root, domainLock: lockDomain }];
@@ -84,6 +85,8 @@ export async function consumeBypass(tabId) {
   tab.bypass = null;
   // Let the one permitted navigation finish its redirect chain before the network guard returns.
   tab.allowUntil = Date.now() + 8000;
+  // The same click may be what fetches a file; a slow server takes a while to send it.
+  tab.downloadUntil = Date.now() + 15000;
   persist();
   await refresh(tabId);
 }

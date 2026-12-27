@@ -27,6 +27,11 @@ const UUID = '11111111-2222-3333-4444-555555555555';
 
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tablock-ff-'));
 const prefs = {
+  // Test downloads stay in the temporary folder, never in the person's own Downloads.
+  'browser.download.folderList': 2,
+  'browser.download.dir': path.join(workDir, 'saved'),
+  'browser.download.useDownloadDir': true,
+  'browser.download.always_ask_before_handling_new_types': false,
   'network.dns.localDomains': `site.test,other.test,third.test,ad.test,${LISTED}`,
   // Clipboard and notification APIs exist only on secure origins.
   'dom.securecontext.allowlist': 'site.test',
@@ -86,13 +91,23 @@ const click = (context) => send('input.performActions', { context, actions: [{ t
 let settingsPage;
 const ask = (message) => evaluate(settingsPage, `browser.runtime.sendMessage(${JSON.stringify(message)})`);
 
+// How many files reached the disk since the last call; removes them again.
+const takeDownloads = () => evaluate(settingsPage, `browser.downloads.search({}).then(async (list) => {
+  for (const d of list) {
+    if (d.state === 'complete') await browser.downloads.removeFile(d.id).catch(() => {});
+    else await browser.downloads.cancel(d.id).catch(() => {});
+    await browser.downloads.erase({ id: d.id });
+  }
+  return list.filter((d) => d.state === 'complete').length;
+})`);
+
 const MODES = {
   guard: {},
   lock: { lockEverything: true },
   domain: { lockEverything: true, domainLockByDefault: true },
 };
 
-async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs }) {
+async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs, files }) {
   if (!control) {
     await evaluate(settingsPage, `browser.storage.local.set({settings:${JSON.stringify({ ...MODES[mode], ...settings })},lists:{}})`);
     await sleep(300);
@@ -108,6 +123,7 @@ async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, w
     if (bypass) { await ask({ type: 'ui:bypass', tabId }); await sleep(300); }
     await send('browsingContext.activate', { context });
   }
+  if (files && !control) await takeDownloads();
   events = [];
   site.hits.length = 0;
   let answered = 0;
@@ -136,6 +152,7 @@ async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, w
   };
   if (seeRequests) result.requested = [...site.hits];
   if (answerDialogs) result.dialogs = answered;
+  if (files && !control) result.saved = await takeDownloads();
   result.title = await evaluate(context, 'document.title').catch(() => '');
   if (!control) {
     const state = await ask({ type: 'ui:state', tabId });
@@ -216,6 +233,16 @@ add('dialogs', 'guard', (r) => r.dialogs === 3 && r.title === 'done', { answerDi
 add('drop', 'guard', (r) => r.feed.includes('download'));
 add('autodrop', 'guard', (r) => r.feed.includes('download'), { noClick: true });
 add('exportfile', 'guard', (r) => !r.feed.includes('download'));
+// Lockdown cancels every download, however it starts. "Allow next click" lets one through.
+const noFile = (r) => r.saved === 0 && r.feed.includes('download');
+const oneFile = (r) => r.saved === 1;
+for (const page of ['dllink', 'dlscript', 'dlattr', 'dlblob', 'dlframe']) {
+  const extra = { files: true, inFrame: page === 'dlframe' };
+  add(page, 'lock', noFile, extra);
+  add(page, 'guard', oneFile, extra);
+}
+for (const page of ['dllink', 'dlscript', 'dlattr']) add(page + '#allowed', 'lock', oneFile, { files: true, bypass: true });
+add('dllink#allowed-once', 'lock', oneFile, { files: true, bypass: true, clicks: 2 });
 // open() borrowed from javascript: frames, and links the page layer must recognise or cannot see.
 for (const page of ['jsframe', 'jsframehtml']) for (const mode of ['lock', 'guard']) add(page, mode, noTab);
 add('writtenframe', 'lock', noTab);

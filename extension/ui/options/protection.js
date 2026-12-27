@@ -62,6 +62,7 @@ export function protection() {
         flag('blockUnloadTraps', 'Remove leave-page traps', 'Hides “Are you sure you want to leave?” on locked pages.')))),
     section('Scams and page traps', '', list(
       flag('clipboardGuard', 'Guard the clipboard', 'Stops fake “prove you are human” checks planting a command.'),
+      flag('lockDownloads', 'Block every download in Lockdown', 'Any file, however it starts. “Allow next click” lets one through.'),
       flag('downloadGuard', 'Block forced downloads', 'Programs and installers that start downloading by themselves.'),
       flag('notificationGuard', 'Block notification nagging', 'Prompts on page load, or from a page that already had something blocked.'),
       flag('trapGuard', 'Block screen take-over', 'Full screen and cursor capture from a stray click, and endless dialog loops.'))),

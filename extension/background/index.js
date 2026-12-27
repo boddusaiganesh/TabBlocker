@@ -5,10 +5,12 @@ import { ready, absorb, dropTab, persist, getTab } from './state.js';
 import { syncGlobalRules, removeTabGuard } from './network.js';
 import { refresh, refreshAll } from './hub.js';
 import { installGuards, forgetJudged } from './guard.js';
+import { installDownloadGuard } from './downloads.js';
 import { handleMessage } from './messages.js';
 import { toggleLockdown, toggleBypass, setXray } from './actions.js';
 
 installGuards();
+installDownloadGuard();
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ready

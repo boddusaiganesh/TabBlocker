@@ -183,11 +183,12 @@ export function mountPopup(root, bridge) {
 
   function entry(item) {
     const target = item.real || item.url;
-    const openable = /^(https?:|about:blank)/.test(target);
     const web = /^https?:/.test(target);
+    // A blocked file is fetched one way only: "Allow next click", then the page's own link.
+    const openable = item.method !== 'download' && /^(https?:|about:blank)/.test(target);
     const actions = [
       openable && { icon: 'background', label: 'Open in background', run: () => act({ type: 'ui:open', url: target, active: false }) },
-      web && { icon: 'here', label: 'Open in this tab', run: () => act({ type: 'ui:here', url: target }) },
+      web && openable && { icon: 'here', label: 'Open in this tab', run: () => act({ type: 'ui:here', url: target }) },
       // Never hand a hijacker's command back to the clipboard.
       item.method !== 'clipboard' && { icon: 'copy', label: 'Copy address', run: () => bridge.copy(target) }
     ].filter(Boolean);
@@ -305,7 +306,8 @@ export function mountPopup(root, bridge) {
     });
     help.hidden = reason === 'panic';
     help.textContent = mode === 'off' ? 'Nothing is blocked here until you switch it on.'
-      : mode === 'lock' ? (s.allowModifierClicks ? 'No new tabs, except your Ctrl or middle clicks.' : 'No new tabs or windows at all.')
+      : mode === 'lock' ? (s.allowModifierClicks ? 'No new tabs, except your Ctrl or middle clicks.' : 'No new tabs or windows at all.') +
+        (s.lockDownloads ? ' No downloads.' : '')
         : 'Blocks popups and forced redirects. Clicks work.';
 
     // A panic lock is automatic: the banner's Unlock is the only choice that matters.

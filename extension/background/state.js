@@ -17,7 +17,7 @@ export const ready = (async () => {
 function freshTab() {
   return {
     tabLock: null, unlocked: '', panic: false, bypass: null, xray: false,
-    root: '', committedRoot: '', committedUrl: '', activeLockRoot: null, locked: false, allowUntil: 0,
+    root: '', committedRoot: '', committedUrl: '', activeLockRoot: null, locked: false, allowUntil: 0, downloadUntil: 0,
     request: null, intent: null, leash: null, frameRoots: [], rule: 0, frameHome: '', repeat: false,
     count: 0, score: 0, feed: [], strikes: [], grants: [], suspects: [], children: []
   };

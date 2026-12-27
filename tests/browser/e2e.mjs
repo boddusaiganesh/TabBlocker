@@ -27,6 +27,12 @@ const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tablock-e2e-'));
 const extensionDir = path.join(workDir, 'extension');
 fs.cpSync(process.env.EXT_DIR || path.resolve(here, '../../extension'), extensionDir, { recursive: true });
 
+// Test downloads stay in the temporary folder, never in the person's own Downloads.
+fs.mkdirSync(path.join(workDir, 'profile', 'Default'), { recursive: true });
+fs.writeFileSync(path.join(workDir, 'profile', 'Default', 'Preferences'), JSON.stringify({
+  download: { default_directory: path.join(workDir, 'saved'), prompt_for_download: false, directory_upgrade: true },
+}));
+
 const site = await startSite();
 const { u, strip } = site;
 
@@ -55,8 +61,9 @@ async function launch() {
     `--user-data-dir=${profile}`,
     `--load-extension=${extensionDir}`,
     `--host-resolver-rules=MAP *.test 127.0.0.1, MAP ${LISTED} 127.0.0.1`,
-    // Clipboard and notification APIs exist only on secure origins.
-    `--unsafely-treat-insecure-origin-as-secure=http://site.test:${site.port}`,
+    // Clipboard and notification APIs exist only on secure origins, and Brave holds back any file from
+    // a plain-HTTP one until the person approves it (ad.test is the frame that offers a download).
+    `--unsafely-treat-insecure-origin-as-secure=http://site.test:${site.port},http://ad.test:${site.port}`,
     '--no-first-run', '--no-default-browser-check',
     '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,DisableLoadExtensionCommandLineSwitch',
     '--window-size=1200,800', 'about:blank',
@@ -130,6 +137,21 @@ async function openControl() {
 }
 const ask = (message) => evaluate(control, `chrome.runtime.sendMessage(${JSON.stringify(message)})`);
 
+// How many files reached the disk since the last call; removes them again.
+const takeDownloads = async () => {
+  // A browser still writing a file is given time to finish before it is counted.
+  const writing = "chrome.downloads.search({ state: 'in_progress' }).then((list) => list.length)";
+  for (let i = 0; i < 60 && (await evaluate(control, writing)); i++) await sleep(250);
+  return evaluate(control, `chrome.downloads.search({}).then(async (list) => {
+    for (const d of list) {
+      if (d.state === 'complete') await chrome.downloads.removeFile(d.id).catch(() => {});
+      else await chrome.downloads.cancel(d.id).catch(() => {});
+      await chrome.downloads.erase({ id: d.id });
+    }
+    return list.filter((d) => d.state === 'complete').length;
+  })`);
+};
+
 const MODES = {
   guard: {},
   lock: { lockEverything: true },
@@ -144,6 +166,7 @@ async function run({ page, mode, settings, lists, clicks = 1, bypass, xray, navi
   const session = await attach(targetId);
   await send('Page.enable', {}, session);
   events = [];
+  await takeDownloads();
   await send('Page.navigate', { url: u('site', '/' + page) }, session);
   await sleep(900);
   const tabId = await evaluate(control, `chrome.tabs.query({url:'http://site.test/*'}).then(t=>t.at(-1)?.id)`);
@@ -318,6 +341,43 @@ add('dialogs', 'guard', (r) => r.dialogs === 3 && r.title === 'done', { answerDi
 add('drop', 'guard', (r) => r.feed.includes('download'));
 add('autodrop', 'guard', (r) => r.feed.includes('download'), { noClick: true });
 add('exportfile', 'guard', (r) => !r.feed.includes('download'));
+// Lockdown cancels every download, however it starts. "Allow next click" lets one through.
+const saved = async () => ({ saved: await takeDownloads() });
+const noFile = (r) => r.saved === 0 && r.feed.includes('download');
+const oneFile = (r) => r.saved === 1;
+for (const page of ['dllink', 'dlscript', 'dlattr', 'dlblob', 'dlframe']) {
+  add(page, 'lock', noFile, { after: saved });
+  add(page, 'guard', oneFile, { after: saved });
+}
+for (const page of ['dllink', 'dlscript', 'dlattr']) add(page + '#allowed', 'lock', oneFile, { bypass: true, after: saved });
+add('dllink#allowed-once', 'lock', oneFile, { bypass: true, clicks: 2, after: saved });
+add('dllink#switched-off', 'lock', oneFile, { settings: { lockDownloads: false }, after: saved });
+add('dllink#tab-lock', 'guard', (r) => r.saved === 0 && r.blocked, {
+  noClick: true,
+  after: async ({ session, tabId }) => {
+    await ask({ type: 'ui:lock', on: true, tabId });
+    await sleep(300);
+    await click(session);
+    await sleep(900);
+    const blocked = (await ask({ type: 'ui:state', tabId })).feed.some((e) => e.method === 'download');
+    return { blocked, ...(await saved()) };
+  },
+});
+// A locked tab elsewhere does not stop downloads from a tab that is not locked.
+add('dllink#other-tab-locked', 'guard', oneFile, {
+  noClick: true,
+  after: async ({ session }) => {
+    const { targetId } = await send('Target.createTarget', { url: u('other', '/landed') });
+    await sleep(900);
+    const otherId = await evaluate(control, `chrome.tabs.query({url:'http://other.test/*'}).then(t=>t.at(-1).id)`);
+    await ask({ type: 'ui:lock', on: true, tabId: otherId });
+    await send('Page.bringToFront', {}, session);
+    await click(session);
+    await sleep(900);
+    await send('Target.closeTarget', { targetId });
+    return saved();
+  },
+});
 // Feed grouping and the element picker.
 add('open#grouped', 'lock', (r) => r.times === 2, {
   clicks: 2,

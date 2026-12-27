@@ -9,6 +9,7 @@
     else if (message?.type === 'xray:state') TLS.xray.set(message.on);
     else if (message?.type === 'xray:nuke') TLS.xray.nuke();
     else if (message?.type === 'pick:toggle') reply({ picking: TLS.picker.toggle() });
+    else if (message?.type === 'note') TLS.feedback.note(message.title, message.detail, 5000);
     else if (message?.type === 'pick:status') reply({ picking: TLS.picker.active });
   });
 

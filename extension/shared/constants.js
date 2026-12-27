@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   notificationGuard: true,
   trapGuard: true,
   downloadGuard: true,
+  lockDownloads: true,
   decoyWindows: true,
   allowModifierClicks: true,
   networkGuard: true,
@@ -76,7 +77,7 @@ export const METHOD_LABELS = Object.freeze({
   notification: 'Notification prompt',
   fullscreen: 'Screen takeover',
   dialog: 'Dialog loop',
-  download: 'Forced download'
+  download: 'Download'
 });
 
 // Heuristic weights for the per-tab threat score.

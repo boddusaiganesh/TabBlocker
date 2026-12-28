@@ -9,6 +9,8 @@ import { policyFor, updateBadge, refresh } from './hub.js';
 import { syncTabGuard } from './network.js';
 import { addGrant, killStorm } from './guard.js';
 import * as actions from './actions.js';
+import { fetchChosen } from './downloads.js';
+import { inspectLink, openChecked, checkReport, openVirusTotal } from './check.js';
 
 const SCRIPTED = ['window.open', 'modal', 'script-click', 'form'];
 
@@ -99,7 +101,8 @@ async function popupState(tabId) {
     feed: tab.feed,
     picking: isWebUrl(url) && (await actions.isPicking(tabId)),
     hidden: config.lists.hidden.filter((h) => inList(status.host, [h.domain])),
-    settings: config.settings
+    settings: config.settings,
+    check: await checkReport(tabId)
   };
 }
 
@@ -129,6 +132,19 @@ async function fromExtension(message) {
     case 'ui:unhide':
       await actions.unhide(tabId, message.selector);
       break;
+    case 'ui:download':
+      return { ok: await fetchChosen(String(message.url)) };
+    case 'ui:check':
+      return { report: inspectLink(message.url) };
+    case 'ui:check-open':
+      await openChecked(message.url);
+      return {};
+    case 'ui:virustotal':
+      await openVirusTotal(message.url);
+      return {};
+    case 'ui:locked-tab':
+      await actions.openLocked();
+      return {};
     case 'ui:open':
       await actions.openBlocked(message.url, message.active);
       break;

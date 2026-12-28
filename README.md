@@ -40,6 +40,7 @@ with `xpinstall.signatures.required` set to `false`.
 - **Lockdown** ("Strict" when on everywhere): no new tabs or script redirects, except your own
   Ctrl/Cmd/middle clicks and trusted sign-in or payment domains. **No downloads**: any file is
   cancelled, including "Save image as". To get one, press **Allow next click** and download it again.
+  A link straight to a file from another app shows a TabLock page with a **Download this file** button.
 - **Domain lock** (optional): the tab may not leave its root domain. The address bar still works.
 
 ## Using it
@@ -50,6 +51,19 @@ when off.
 
 The settings page has five sections: **Dashboard**, **Protection** (Balanced or Strict, then each
 guard), **Sites**, **Activity** and **Settings**.
+
+## Check a link
+Paste a suspicious link (or a whole message holding one) into the box in the popup. **Check** reads
+the address before anything loads: look-alike names, disguises, short links, bare IP addresses,
+program files and your blocked list. **Open in locked tab** then opens it in Lockdown and reports
+what the page tried (downloads, new tabs, redirects, notifications, clipboard commands), whether it
+asks for a password or card, and where the link really led. The verdict also appears on the page.
+
+The verdict is **Dangerous**, **Warning signs** or **Nothing found, still be careful**. It is never
+"safe": TabLock is not an antivirus, and a new scam page can look quiet. **Check on VirusTotal** asks
+a second opinion from its website.
+
+**New locked tab**, at the bottom of the popup, opens a tab that is in Lockdown before you type.
 
 ## Extra guards
 Each can be switched off under Protection.
@@ -128,10 +142,14 @@ Brave) and `npm run test:firefox` run the extension in a real browser. Node 22+,
 - Tabs that were already open when you install are protected fully only after a reload.
 - The download block cannot see files fetched by a separate download-manager program or by another
   extension.
+- "Check a link" opens the page for real, inside the browser. It cannot undo what opening a link
+  tells its sender, and its look-alike test knows only a short list of well-known names.
 - No blocker is perfect.
 
 ## Privacy
-Settings and history are stored only in `storage.local`. The extension makes no network requests.
+Settings and history are stored only in `storage.local`. The extension makes no network requests of
+its own, and link checks happen on your computer. Only **Check on VirusTotal** sends anything out: it
+opens virustotal.com with that link. Do not use it on private links, such as password resets.
 
 ## License
 MIT. Copyright (c) 2026 TabLock Shield contributors.

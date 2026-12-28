@@ -409,6 +409,41 @@ add('dllink#other-tab-locked', 'guard', oneFile, {
     return saved();
   },
 });
+// A link straight to a file, handed to the browser by another app: a fresh tab with no page behind it.
+const fromOutside = async () => {
+  await takeDownloads();
+  const { targetId } = await send('Target.createTarget', { url: u('ad', '/file') });
+  await sleep(2000);
+  const notice = (await targets()).find((t) => t.type === 'page' && t.url.includes('/ui/blocked/download.html'));
+  const first = await takeDownloads();
+  let second = 0;
+  if (notice) {
+    const session = await attach(notice.targetId);
+    await sleep(500);
+    await evaluate(session, "document.getElementById('get').click()");
+    await sleep(1200);
+    second = await takeDownloads();
+    await send('Target.closeTarget', { targetId: notice.targetId }).catch(() => {});
+  }
+  await send('Target.closeTarget', { targetId }).catch(() => {});
+  return { shown: !!notice, first, second };
+};
+const askedFirst = (r) => r.shown && r.first === 0 && r.second === 1;
+add('dllink#outside-strict', 'lock', askedFirst, { noClick: true, after: fromOutside });
+add('dllink#outside-locked-site', 'guard', askedFirst, { noClick: true, lists: { locked: [{ domain: 'ad.test', domainLock: false }] }, after: fromOutside });
+add('dllink#outside-guard', 'guard', (r) => !r.shown && r.first === 1, { noClick: true, after: fromOutside });
+// Nor is a link from another app a popup of the locked tab in front, though the browser names it opener.
+add('dllink#outside-page', 'lock', (r) => r.open, {
+  noClick: true,
+  after: async () => {
+    const { targetId } = await send('Target.createTarget', { url: u('other', '/landed') });
+    await sleep(1500);
+    const open = (await targets()).some((t) => t.targetId === targetId && strip(t.url) === 'http://other.test/landed');
+    await send('Target.closeTarget', { targetId }).catch(() => {});
+    return { open };
+  },
+});
+
 // Feed grouping and the element picker.
 add('open#grouped', 'lock', (r) => r.times === 2, {
   clicks: 2,
@@ -577,6 +612,93 @@ async function screens() {
   await store({ settings: {}, lists: {} });
 }
 
+// "Check a link" and "New locked tab", driven through the popup's own buttons.
+async function linkcheck() {
+  await evaluate(control, 'chrome.storage.local.set({settings:{},lists:{}})');
+  await takeDownloads();
+  const before = new Set((await targets()).map((t) => t.targetId));
+  const pages = async () => (await targets()).filter((t) => t.type === 'page' && !before.has(t.targetId));
+  const show = async (url) => {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const session = await attach(targetId);
+    await send('Page.navigate', { url }, session);
+    await sleep(1100);
+    return { targetId, session };
+  };
+  const web = await show(u('site', '/quiet'));
+  const hostTab = await evaluate(control, `chrome.tabs.query({url:'http://site.test/*'}).then(t=>t.at(-1)?.id)`);
+  const popupUrl = (tabId) => `chrome-extension://${extId}/ui/popup/popup.html?tab=${tabId}`;
+  const popup = await show(popupUrl(hostTab));
+  const type = (text) => evaluate(popup.session, `(async () => {
+    const input = document.querySelector('.checker input');
+    input.value = ${JSON.stringify(text)};
+    input.form.requestSubmit();
+    await new Promise((r) => setTimeout(r, 500));
+    return document.querySelector('.checker .verdict').textContent;
+  })()`);
+  const press = (label) => evaluate(popup.session, `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
+  const findTab = async (address) => (await evaluate(control, 'chrome.tabs.query({})')).find((t) => strip(t.url || t.pendingUrl || '') === address);
+  const texts = (state) => state.check?.findings.map((f) => f.text).join(' | ') ?? '';
+
+  const nonsense = await type('not a link');
+  report(nonsense === 'That is not a web link.', 'link check refuses what is not a link', nonsense);
+  const fake = await type('https://amaz0n.com/offer');
+  report(fake.startsWith('Dangerous') && fake.includes('spelled to look like amazon') && fake.includes('Open anyway'), 'link check calls a look-alike dangerous before opening it', fake);
+
+  const said = await type(u('site', '/phish'));
+  report(said.startsWith('Warning signs') && said.includes('Open in locked tab'), 'link check reports on the address alone', said);
+  await press('Open in locked tab');
+  await sleep(4000);
+  const phish = await findTab('http://site.test/phish');
+  const phishPage = (await pages()).find((t) => strip(t.url) === 'http://site.test/phish');
+  const onPage = phishPage ? await evaluate(await attach(phishPage.targetId), "!!document.querySelector('[data-tablock-ui]')") : false;
+  await sleep(300);
+  const state = await ask({ type: 'ui:state', tabId: phish?.id });
+  report(state.mode === 'lock' && state.reason === 'tab', 'the checked link opens in a locked tab', `${state.mode}/${state.reason}`);
+  report(/password/.test(texts(state)) && /new tabs/.test(texts(state)) && /another page/.test(texts(state)), 'the report says what the page asked for and tried', texts(state));
+  report((await pages()).every((t) => !strip(t.url).includes('other.test')), 'the checked page got nowhere', JSON.stringify((await pages()).map((t) => strip(t.url))));
+  report(onPage, 'the verdict is shown on the page', '');
+  const onTab = await show(popupUrl(phish?.id));
+  const card = await evaluate(onTab.session, "document.querySelector('.checked').hidden ? '' : document.querySelector('.checked').textContent");
+  report(card.includes('Link check') && card.includes('password'), 'the popup on that tab shows the report', card);
+
+  await ask({ type: 'ui:check-open', url: u('site', '/302') });
+  await sleep(2500);
+  const moved = await ask({ type: 'ui:state', tabId: (await findTab('http://other.test/landed'))?.id });
+  report(/ended up on other\.test/.test(texts(moved)), 'the report says where a link really led', texts(moved));
+
+  await takeDownloads();
+  await ask({ type: 'ui:check-open', url: u('ad', '/file') });
+  await sleep(3000);
+  const notice = (await pages()).find((t) => t.url.includes('/ui/blocked/download.html'));
+  const fileTab = notice && (await evaluate(control, 'chrome.tabs.query({})')).find((t) => t.url === notice.url);
+  const file = await ask({ type: 'ui:state', tabId: fileTab?.id });
+  report(!!notice && (await takeDownloads()) === 0 && /download a file/.test(texts(file)), 'a checked link to a file saves nothing and says so', texts(file));
+
+  const known = new Set((await evaluate(control, 'chrome.tabs.query({})')).map((t) => t.id));
+  const seen = new Set((await targets()).map((t) => t.targetId));
+  await send('Page.bringToFront', {}, popup.session);
+  await press('New locked tab');
+  await sleep(1200);
+  const fresh = (await evaluate(control, 'chrome.tabs.query({})')).find((t) => !known.has(t.id));
+  const blank = await ask({ type: 'ui:state', tabId: fresh?.id });
+  report(blank.mode === 'lock' && blank.reason === 'tab', 'the new tab starts locked', `${blank.mode}/${blank.reason}`);
+  const target = (await targets()).find((t) => t.type === 'page' && !seen.has(t.targetId));
+  const session = await attach(target.targetId);
+  await send('Page.enable', {}, session);
+  await send('Page.navigate', { url: u('site', '/open') }, session);
+  await sleep(1200);
+  await send('Page.bringToFront', {}, session);
+  const count = (await pages()).length;
+  await click(session);
+  await sleep(900);
+  const used = await ask({ type: 'ui:state', tabId: fresh?.id });
+  report(used.mode === 'lock' && used.reason === 'tab' && (await pages()).length === count, 'it stays locked on the site opened in it', `${used.mode}/${used.reason}`);
+
+  for (const t of await pages()) await send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+  await takeDownloads();
+}
+
 // Key presses go to a web page, as a user's would.
 async function shortcuts() {
   // Brave writes the modifiers the other way round.
@@ -643,6 +765,7 @@ try {
   }
   if (!only || only.includes('backup')) await backup().catch((e) => report(false, 'import/export', e.message));
   if (!only || only.includes('screens')) await screens().catch((e) => report(false, 'screens', e.message));
+  if (!only || only.includes('linkcheck')) await linkcheck().catch((e) => report(false, 'link check', e.message));
   if (!only || only.includes('shortcuts')) await shortcuts().catch((e) => report(false, 'shortcuts', e.message));
   if (!only || only.includes('restart')) {
     const { targetId } = await send('Target.createTarget', { url: 'chrome://extensions' });

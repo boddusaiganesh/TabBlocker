@@ -11,6 +11,10 @@
     else if (message?.type === 'pick:toggle') reply({ picking: TLS.picker.toggle() });
     else if (message?.type === 'note') TLS.feedback.note(message.title, message.detail, 5000);
     else if (message?.type === 'pick:status') reply({ picking: TLS.picker.active });
+    // For "Check a link": does the page ask for something worth stealing?
+    else if (message?.type === 'check:scan') {
+      reply({ password: !!document.querySelector('input[type="password"]'), card: !!document.querySelector('input[autocomplete^="cc-"]') });
+    }
   });
 
   TLS.overlay.start();

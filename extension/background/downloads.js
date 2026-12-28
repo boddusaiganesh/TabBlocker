@@ -9,7 +9,9 @@ import { record } from './recorder.js';
 import { refresh } from './hub.js';
 
 const requests = new Map(); // address -> tab, for page loads that turn into downloads
+const openers = new Map(); // tab -> the tab whose page opened it, kept in case it closes at once
 const verdicts = new Map(); // download id -> the one decision both browser events share
+const chosen = new Set(); // addresses the user asked for on TabLock's own page
 
 const keep = (map, key, value, size) => {
   map.delete(key);
@@ -23,9 +25,13 @@ const siteOf = (url) => {
   return isWebUrl(address) ? rootOf(address) : '';
 };
 
-/** The tabs this download most likely belongs to, and the tab in front. */
+/**
+ * The tabs this download most likely belongs to, and the tab in front. `outside` is set instead when
+ * no page asked for it: a link from another app, or an address typed into a fresh tab.
+ */
 async function askers(item) {
-  const web = ((await safe(() => api.tabs.query({}))) ?? []).filter((t) => isWebUrl(t.url));
+  const all = (await safe(() => api.tabs.query({}))) ?? [];
+  const web = all.filter((t) => isWebUrl(t.url));
   const [front] = (await safe(() => api.tabs.query({ active: true, lastFocusedWindow: true }))) ?? [];
   const addresses = [item.url, item.finalUrl].filter(Boolean);
   const match = (test) => {
@@ -38,6 +44,13 @@ async function askers(item) {
   const requester = addresses.map((url) => requests.get(url)).find((id) => id !== undefined);
   let tabs = match((t) => t.id === requester);
   if (!tabs.length) tabs = match((t) => getTab(t.id).feed.some((e) => addresses.includes(e.url)));
+  if (!tabs.length && requester !== undefined) {
+    const asker = all.find((t) => t.id === requester);
+    // Not tab.openerTabId: browsers also set that on tabs opened by typing or from outside.
+    const opener = openers.get(requester);
+    if (opener !== undefined) tabs = match((t) => t.id === opener);
+    else if (!item.referrer) return { tabs, outside: { asker } };
+  }
   // Else a tab on the site (or framing the site) the file was asked from.
   if (!tabs.length) {
     const sources = [item.referrer, item.url].map(siteOf).filter(Boolean);
@@ -48,17 +61,29 @@ async function askers(item) {
   return { tabs, active };
 }
 
+/** The "Download this file" button. The browser does not always say in time that an extension asked. */
+export async function fetchChosen(url) {
+  if (!api.downloads || !isWebUrl(url)) return false;
+  chosen.add(url);
+  const id = await safe(() => api.downloads.download({ url }));
+  if (id === undefined) chosen.delete(url);
+  return id !== undefined;
+}
+
 async function judge(item) {
   await ready;
   const { settings } = config;
-  if (!settings.enabled || !settings.lockDownloads) return;
+  if (chosen.delete(item.url) || !settings.enabled || !settings.lockDownloads) return;
   // Another extension's own download, or a file exported from an extension page.
   if (item.byExtensionId || [item.url, item.finalUrl, item.referrer].some((url) => url && isExtensionUrl(url))) return;
 
-  const { tabs, active } = await askers(item);
-  const locked = tabs.length
-    ? tabs.some((t) => siteStatus(config, getTab(t.id), t.url).mode === 'lock')
-    : settings.lockEverything;
+  const { tabs, active, outside } = await askers(item);
+  // With no page behind it, the file's own site decides.
+  const locked = outside
+    ? siteStatus(config, outside.asker && getTab(outside.asker.id), item.url).mode === 'lock'
+    : tabs.length
+      ? tabs.some((t) => siteStatus(config, getTab(t.id), t.url).mode === 'lock')
+      : settings.lockEverything;
   if (!locked) return;
 
   // "Allow next click" is the one way through. A click that was already spent on the page load or
@@ -82,6 +107,7 @@ async function judge(item) {
   if (current?.state === 'complete') await safe(() => api.downloads.removeFile(item.id));
   await safe(() => api.downloads.erase({ id: item.id })); // leaves no "Retry" behind
 
+  if (outside) return explain(item, outside.asker);
   const from = tabs[0];
   if (!from) return;
   // A data: address can be the whole file, so only its start is kept.
@@ -89,6 +115,15 @@ async function judge(item) {
   await refresh(from.id);
   await safe(() =>
     api.tabs.sendMessage(from.id, { type: 'note', title: 'Download blocked by Lockdown', detail: 'To get it: Allow next click, then download again' }, { frameId: 0 }));
+}
+
+/** There is no page to put a note on, so TabLock's own page says what happened and offers the file. */
+async function explain(item, asker) {
+  const url = item.finalUrl || item.url;
+  const page = api.runtime.getURL('ui/blocked/download.html') + '#' + url;
+  const shown = (asker && (await safe(() => api.tabs.update(asker.id, { url: page, active: true })))) ||
+    (await safe(() => api.tabs.create({ url: page })));
+  if (shown) record(shown.id, { method: 'download', url: url.slice(0, 2000), site: rootOf(url) });
 }
 
 function decide(item) {
@@ -108,6 +143,8 @@ export function installDownloadGuard() {
     },
     { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }
   );
+  // Fires only when a page opens a tab.
+  api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, sourceTabId }) => keep(openers, tabId, sourceTabId, 200));
   api.downloads.onCreated.addListener((item) => void decide(item));
   // Chromium only: the download cannot finish until suggest() is called, so the verdict comes first.
   api.downloads.onDeterminingFilename?.addListener((item, suggest) => {

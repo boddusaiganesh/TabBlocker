@@ -228,6 +228,9 @@ async function onCommitted({ tabId, frameId, url, transitionType, transitionQual
   const hopped = !userDriven && tab.committedRoot && root !== tab.committedRoot && !inList(hostOf(url), config.lists.auth);
   tab.root = tab.committedRoot = root;
   tab.committedUrl = url;
+  // The first page of a checked link is where it really leads; typing elsewhere ends the report.
+  if (tab.check && !tab.check.final) tab.check.final = url;
+  else if (tab.check && userDriven && root !== rootOf(tab.check.final)) tab.check = null;
   tab.frameRoots = [];
   tab.request = null;
   tab.intent = null;
@@ -245,13 +248,13 @@ async function onSettled({ tabId, frameId }) {
 }
 
 export function installGuards() {
+  // openerTabId alone proves nothing: browsers also set it on a link opened from another app. So this
+  // backs up the listener below only when a web page made the request.
   api.tabs.onCreated.addListener(async (tab) => {
     if (tab.openerTabId === undefined) return;
-    const url = tab.pendingUrl || tab.url;
-    // Firefox says about:blank here and gives the real address to the listener below. Let that one
-    // go first: judged as about:blank, a popup would match any pending approval.
-    if (url === 'about:blank') await new Promise((resolve) => setTimeout(resolve, 250));
-    judge(tab.id, tab.openerTabId, url);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const { request } = getTab(tab.id);
+    if (request && PAGE_INITIATOR.test(request.initiator)) judge(tab.id, tab.openerTabId, request.url);
   });
   // window.open('') reports an empty address here.
   api.webNavigation.onCreatedNavigationTarget.addListener((d) => judge(d.tabId, d.sourceTabId, d.url || 'about:blank', true));

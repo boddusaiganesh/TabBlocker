@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Download blocked · TabLock Shield</title>
+  <link rel="icon" href="../../icons/32.png">
+  <link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+  <main class="center">
+    <div class="card blocked">
+      <span class="state-icon" id="icon"></span>
+      <div>
+        <h1>Download blocked</h1>
+        <p class="muted">Lockdown stopped a file that was opened from another app or a new tab. Download it only if you know who sent it and were expecting it.</p>
+      </div>
+      <div class="dest">
+        <strong id="host"></strong>
+        <span id="url" class="mono"></span>
+      </div>
+      <div class="row">
+        <button id="close" class="btn primary" type="button">Close</button>
+        <button id="get" class="btn" type="button">Download this file</button>
+        <span class="grow"></span>
+        <button id="copy" class="btn ghost" type="button">Copy address</button>
+      </div>
+      <p class="muted small" id="said" role="status"></p>
+      <p class="muted small signature" id="signature"></p>
+    </div>
+  </main>
+  <script type="module" src="download.js"></script>
+</body>
+</html>

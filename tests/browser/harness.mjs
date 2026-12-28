@@ -122,6 +122,8 @@ export async function startSite() {
       dlattr: page(`<a id="go" download="note.txt" href="data:text/plain,hi">go</a>`),
       dlblob: button(`const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['x']));a.download='note.zip';a.click()`),
       dlframe: page(`<iframe src="${u('ad', '/dllink')}" style="position:absolute;left:0;top:0;width:400px;height:200px;border:0"></iframe>`),
+      // "Check a link": asks for a password, and on load tries a popup and a redirect
+      phish: page(`<input type="password" id="secret"><script>window.open('${other}');setTimeout(()=>{location.href='${other}'},600)</script>`),
       // element picker
       picky: page(`<div id="promo" style="position:absolute;left:20px;top:20px;width:200px;height:60px;background:#c33">promo</div>`),
     };

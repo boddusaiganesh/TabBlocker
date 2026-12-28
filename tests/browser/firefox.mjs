@@ -110,7 +110,7 @@ const MODES = {
   domain: { lockEverything: true, domainLockByDefault: true },
 };
 
-async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs, files }) {
+async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs, files, outside }) {
   if (!control) {
     await evaluate(settingsPage, `browser.storage.local.set({settings:${JSON.stringify({ ...MODES[mode], ...settings })},lists:{}})`);
     await sleep(300);
@@ -155,6 +155,22 @@ async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, w
   };
   if (seeRequests) result.requested = [...site.hits];
   if (answerDialogs) result.dialogs = answered;
+  if (outside && !control) {
+    // A link straight to a file, as another app hands it over: a fresh tab with no page behind it.
+    await takeDownloads();
+    const fresh = (await send('browsingContext.create', { type: 'tab' })).context;
+    await send('browsingContext.navigate', { context: fresh, url: u('ad', '/file'), wait: 'none' }).catch(() => {});
+    await sleep(2500);
+    const notice = (await tree()).find((c) => c.url.includes('/ui/blocked/download.html'));
+    result.shown = !!notice;
+    result.first = await takeDownloads();
+    result.second = 0;
+    if (notice) {
+      await evaluate(notice.context, "document.getElementById('get').click()");
+      await sleep(1500);
+      result.second = await takeDownloads();
+    }
+  }
   if (files && !control) result.saved = await takeDownloads();
   result.title = await evaluate(context, 'document.title').catch(() => '');
   if (!control) {
@@ -162,7 +178,7 @@ async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, w
     result.mode = state?.mode;
     result.feed = state?.feed.map((f) => f.method) ?? [];
   }
-  for (const c of now) if (!before.has(c.context)) await send('browsingContext.close', { context: c.context }).catch(() => {});
+  for (const c of await tree()) if (!before.has(c.context)) await send('browsingContext.close', { context: c.context }).catch(() => {});
   return result;
 }
 
@@ -246,6 +262,9 @@ for (const page of ['dllink', 'dlscript', 'dlattr', 'dlblob', 'dlframe']) {
 }
 for (const page of ['dllink', 'dlscript', 'dlattr']) add(page + '#allowed', 'lock', oneFile, { files: true, bypass: true });
 add('dllink#allowed-once', 'lock', oneFile, { files: true, bypass: true, clicks: 2 });
+// A file link from outside the browser: asked about where locked, saved as usual otherwise.
+add('dllink#outside-strict', 'lock', (r) => r.shown && r.first === 0 && r.second === 1, { noClick: true, outside: true });
+add('dllink#outside-guard', 'guard', (r) => !r.shown && r.first === 1, { noClick: true, outside: true });
 // open() borrowed from javascript: frames, and links the page layer must recognise or cannot see.
 for (const page of ['jsframe', 'jsframehtml']) for (const mode of ['lock', 'guard']) add(page, mode, noTab);
 add('writtenframe', 'lock', noTab);
@@ -254,6 +273,38 @@ add('svglink', 'guard', oneTab);
 add('svglink', 'lock', noTab);
 add('sandboxlink', 'guard', oneTab);
 add('declshadow', 'guard', (r) => r.left.length === 0 && r.feed.includes('tab-kill'));
+
+// "Check a link" and "New locked tab", asked for the way the popup asks.
+async function linkcheck() {
+  const say = (ok, name, detail) => {
+    if (!ok) failed++;
+    console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : detail);
+  };
+  const before = new Set((await tree()).map((c) => c.context));
+  const tabs = () => evaluate(settingsPage, 'browser.tabs.query({})');
+  const find = async (part) => (await tabs()).find((t) => t.url.includes(part));
+  try {
+    await evaluate(settingsPage, 'browser.storage.local.set({settings:{},lists:{}})');
+    await takeDownloads();
+    await ask({ type: 'ui:check-open', url: u('site', '/phish') });
+    await sleep(3500);
+    const state = await ask({ type: 'ui:state', tabId: (await find('site.test'))?.id });
+    const said = state.check?.findings.map((f) => f.text).join(' | ') ?? '';
+    say(state.mode === 'lock' && /password/.test(said) && /new tabs/.test(said) && /another page/.test(said),
+      'a checked link opens locked and is reported on', `${state.mode} ${said}`);
+    say(!(await find('other.test')), 'the checked page got nowhere', JSON.stringify((await tabs()).map((t) => t.url)));
+
+    const known = new Set((await tabs()).map((t) => t.id));
+    await ask({ type: 'ui:locked-tab' });
+    await sleep(1200);
+    const fresh = (await tabs()).find((t) => !known.has(t.id));
+    const blank = await ask({ type: 'ui:state', tabId: fresh?.id });
+    say(blank.mode === 'lock' && blank.reason === 'tab', 'the new tab starts locked', `${blank.mode}/${blank.reason}`);
+  } catch (e) {
+    say(false, 'link check', e.message);
+  }
+  for (const c of await tree()) if (!before.has(c.context)) await send('browsingContext.close', { context: c.context }).catch(() => {});
+}
 
 let failed = 0;
 try {
@@ -286,6 +337,7 @@ try {
       console.log('FAIL', label, e.message);
     }
   }
+  if (!control && (!only || only.includes('linkcheck'))) await linkcheck();
   await send('browser.close').catch(() => {});
 } finally {
   await sleep(800);

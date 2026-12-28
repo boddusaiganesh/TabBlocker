@@ -108,16 +108,79 @@ export function mountPopup(root, bridge) {
   const empty = el('div', { class: 'empty card' }, icon('shieldCheck'),
     el('strong', {}, 'Nothing blocked yet'), el('span', {}, 'Blocked popups and redirects show up here.'));
 
+  /* ---------- Check a link ---------- */
+  const tone = { danger: 'lock', warn: 'warn', none: '' };
+  const virusTotal = (url) => el('button', {
+    type: 'button',
+    class: 'btn sm',
+    title: 'Opens virustotal.com and sends this address to it',
+    onclick: () => bridge.send({ type: 'ui:virustotal', url })
+  }, 'Check on VirusTotal');
+  const verdict = (report) => [
+    el('span', { class: 'badge ' + tone[report.level] }, report.title),
+    report.findings.length > 0 && el('ul', {}, report.findings.map((f) => el('li', { class: f.level }, f.text)))
+  ];
+
+  const linkInput = el('input', {
+    class: 'input grow',
+    type: 'text',
+    placeholder: 'Paste a suspicious link',
+    'aria-label': 'Link to check',
+    spellcheck: 'false',
+    oninput: () => (linkResult.hidden = true)
+  });
+  const linkResult = el('div', { class: 'verdict', role: 'status', hidden: true });
+  async function checkLink(event) {
+    event.preventDefault();
+    const report = (await bridge.send({ type: 'ui:check', url: linkInput.value }))?.report;
+    const open = report && el('button', {
+      type: 'button',
+      class: 'btn sm' + (report.level === 'danger' ? ' danger' : ' primary'),
+      onclick: async () => {
+        await bridge.send({ type: 'ui:check-open', url: report.url });
+        bridge.close?.();
+      }
+    }, report.level === 'danger' ? 'Open anyway' : 'Open in locked tab');
+    linkResult.replaceChildren(...(report
+      ? [...verdict(report), el('div', { class: 'row' }, open, virusTotal(report.url))].filter(Boolean)
+      : [el('span', { class: 'muted' }, 'That is not a web link.')]));
+    linkResult.hidden = false;
+  }
+  const checker = el('section', { class: 'checker' },
+    el('form', { onsubmit: checkLink }, linkInput, el('button', { type: 'submit', class: 'btn' }, 'Check')),
+    linkResult
+  );
+
+  // What became of a checked link, shown on the tab it was opened in.
+  const checked = el('section', { class: 'card verdict checked', hidden: true });
+  function paintChecked() {
+    const report = state.check;
+    checked.hidden = !report;
+    redraw('checked', JSON.stringify(report ?? null), () => report && checked.replaceChildren(...[
+      el('div', { class: 'row' }, el('strong', { class: 'grow' }, 'Link check'), virusTotal(report.url)),
+      ...verdict(report)
+    ].filter(Boolean)));
+  }
+
   const banners = el('div', { class: 'banners' });
   const body = el('div', { class: 'pop-body' }, banners, site, tools, hidden, feedHead, feed, empty);
-  const browserPage = el('div', { class: 'empty' }, icon('globe'),
-    el('strong', {}, 'Browser page'),
-    el('span', {}, 'Browsers do not let extensions run here. Open a website to see its protection.'));
+  const pageName = el('strong');
+  const pageHelp = el('span');
+  const browserPage = el('div', { class: 'empty' }, icon('globe'), pageName, pageHelp);
 
   const total = el('span');
-  const foot = el('footer', { class: 'pop-foot' }, total,
+  const lockedTab = el('button', {
+    type: 'button',
+    class: 'btn sm',
+    title: 'Open a new tab that is already in Lockdown',
+    onclick: async () => {
+      await bridge.send({ type: 'ui:locked-tab' });
+      bridge.close?.();
+    }
+  }, icon('lock'), 'New locked tab');
+  const foot = el('footer', { class: 'pop-foot' }, total, el('span', { class: 'grow' }), lockedTab,
     el('button', { type: 'button', class: 'btn sm ghost', onclick: () => bridge.openOptions() }, 'Dashboard'));
-  const app = el('main', { class: 'popup' }, head, body, browserPage, foot);
+  const app = el('main', { class: 'popup' }, head, checked, body, browserPage, checker, foot);
   root.append(app);
 
   /* ---------- ⋯ menu ---------- */
@@ -283,7 +346,15 @@ export function mountPopup(root, bridge) {
 
     body.hidden = !supported;
     browserPage.hidden = supported;
-    total.textContent = `${state.total.toLocaleString('en')} blocked all time`;
+    total.textContent = `${state.total.toLocaleString('en')} blocked`;
+    total.title = 'Blocked all time';
+    lockedTab.disabled = !s.enabled;
+    const blank = !supported && mode === 'lock';
+    pageName.textContent = blank ? 'Locked tab' : 'Browser page';
+    pageHelp.textContent = blank
+      ? 'Type an address here. Whatever opens in this tab stays in Lockdown.'
+      : 'Browsers do not let extensions run here. Open a website to see its protection.';
+    paintChecked();
     paintBanners();
     if (!supported) return;
 

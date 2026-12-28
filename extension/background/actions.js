@@ -2,7 +2,7 @@
 import { api, safe } from '../shared/api.js';
 import { saveLists, isSafeSelector } from '../shared/store.js';
 import { siteStatus, bypassActive } from '../shared/policy.js';
-import { isWebUrl, inList, cleanDomain } from '../shared/domain.js';
+import { isWebUrl, inList, cleanDomain, rootOf } from '../shared/domain.js';
 import { config, getTab, persist } from './state.js';
 import { refresh, refreshAll } from './hub.js';
 
@@ -126,6 +126,21 @@ export async function unhide(tabId, selector) {
     (h) => !inList(ctx.status.host, [h.domain]) || (selector && h.selector !== selector)
   );
   await commitLists();
+}
+
+/**
+ * A fresh tab that starts in Lockdown; the lock follows whatever site is opened in it. With `url`, the
+ * tab is locked before that page starts to load, and keeps a link-check report on it.
+ */
+export async function openLocked(url) {
+  const opened = await safe(() => api.tabs.create(url ? { url: 'about:blank' } : {}));
+  if (!opened) return;
+  const tab = getTab(opened.id);
+  // A link being checked may move on to another site, so that the report can say where it ended up.
+  tab.tabLock = { root: rootOf(url), domainLock: !url && config.settings.domainLockByDefault };
+  if (url) tab.check = { url, time: Date.now() };
+  await refresh(opened.id);
+  if (url) await safe(() => api.tabs.update(opened.id, { url }));
 }
 
 export async function openBlocked(url, active) {

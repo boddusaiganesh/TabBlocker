@@ -6,11 +6,13 @@ import { syncGlobalRules, removeTabGuard } from './network.js';
 import { refresh, refreshAll } from './hub.js';
 import { installGuards, forgetJudged } from './guard.js';
 import { installDownloadGuard } from './downloads.js';
+import { installLinkCheck } from './check.js';
 import { handleMessage } from './messages.js';
 import { toggleLockdown, toggleBypass, setXray } from './actions.js';
 
 installGuards();
 installDownloadGuard();
+installLinkCheck();
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ready

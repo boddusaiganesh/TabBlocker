@@ -43,6 +43,21 @@ body { width: 372px; height: 600px; overflow: hidden; }
 .feed .addr { color: var(--muted); }
 .pop-foot { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px 6px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: none; }
 
+/* Check a link: the box above the footer, and the report on a checked tab. */
+.checker { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); }
+.checker form { display: flex; gap: 6px; }
+.checker .input { font-size: 12px; }
+.verdict { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; font-size: 12px; overflow-y: auto; overscroll-behavior: contain; }
+.verdict ul { list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.verdict li { padding-left: 12px; position: relative; }
+.verdict li::before { content: ''; position: absolute; left: 0; top: .5em; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.verdict li.danger::before { background: var(--lock); }
+.verdict .row { flex-wrap: wrap; gap: 6px; }
+.checker .verdict { max-height: 190px; flex-shrink: 0; }
+.checked { flex: none; max-height: 232px; margin: 10px 10px 0; padding: 9px 11px; }
+.checked > * { flex-shrink: 0; }
+.checked > .row { align-self: stretch; }
+
 .pop-body { overflow-y: auto; }
 .pop-body > * { flex-shrink: 0; }
 .pop-body > .feed, .pop-body > .empty { flex: 1 0 130px; height: 130px; }

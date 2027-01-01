@@ -94,7 +94,8 @@ const TRIED = [
   [['history-trap', 'unload', 'dialog'], 'warn', 'Tried to stop you from leaving.'],
   [['notification'], 'warn', 'Asked to send you notifications.'],
   [['fullscreen'], 'warn', 'Tried to take over the whole screen.'],
-  [['overlay'], 'warn', 'Had an invisible layer over the page.']
+  [['overlay'], 'warn', 'Had an invisible layer over the page.'],
+  [['advert'], 'warn', 'Put a floating advert over the page.']
 ];
 
 /**

@@ -374,16 +374,23 @@
     return root;
   });
 
-  T.patch(Document.prototype, 'write', (target, thisArg, args) => {
+  // Once a page has loaded, document.write() starts it over and erases the listeners. Before that it
+  // erases nothing, so it is only watched from then on: watching earlier also made the browser blame
+  // this file for warnings about the page's own markup.
+  const rearmAfter = (target, thisArg, args) => {
     const result = N.apply(target, thisArg, args);
     T.rearm();
     return result;
-  });
-  T.patch(Document.prototype, 'writeln', (target, thisArg, args) => {
-    const result = N.apply(target, thisArg, args);
-    T.rearm();
-    return result;
-  });
+  };
+  let watching = false;
+  const watchWrites = () => {
+    if (watching) return;
+    watching = true;
+    T.patch(Document.prototype, 'write', rearmAfter);
+    T.patch(Document.prototype, 'writeln', rearmAfter);
+  };
+  if (document.readyState === 'loading') N.listen(document, 'DOMContentLoaded', watchWrites, true);
+  else watchWrites();
 
   window[KEY] = T;
 })();

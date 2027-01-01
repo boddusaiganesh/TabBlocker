@@ -444,6 +444,16 @@ add('dllink#outside-page', 'lock', (r) => r.open, {
   },
 });
 
+// Floating adverts are taken off the page; a site's own widgets stay.
+const shownIds = (ids) => async ({ session }) => ({
+  shown: await evaluate(session, `${JSON.stringify(ids)}.filter((id) => document.getElementById(id)?.getClientRects().length)`),
+});
+for (const mode of ['guard', 'lock']) {
+  add('floatad', mode, (r) => r.shown.length === 0 && r.feed.includes('advert'), { noClick: true, after: shownIds(['bubble', 'trap']) });
+  add('widget', mode, (r) => r.shown.length === 2 && !r.feed.includes('advert'), { noClick: true, after: shownIds(['chat', 'help']) });
+}
+add('floatad#switched-off', 'guard', (r) => r.shown.length === 2, { noClick: true, settings: { blockOverlays: false }, after: shownIds(['bubble', 'trap']) });
+
 // Feed grouping and the element picker.
 add('open#grouped', 'lock', (r) => r.times === 2, {
   clicks: 2,

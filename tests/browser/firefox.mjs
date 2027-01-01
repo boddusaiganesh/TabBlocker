@@ -110,7 +110,7 @@ const MODES = {
   domain: { lockEverything: true, domainLockByDefault: true },
 };
 
-async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs, files, outside }) {
+async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, wait = 0, noClick, seeRequests, answerDialogs, files, outside, ids }) {
   if (!control) {
     await evaluate(settingsPage, `browser.storage.local.set({settings:${JSON.stringify({ ...MODES[mode], ...settings })},lists:{}})`);
     await sleep(300);
@@ -154,6 +154,7 @@ async function run({ page, mode, settings, clicks = 1, inFrame, typed, bypass, w
     main: strip(now.find((c) => c.context === context)?.url ?? '(closed)').replace(UUID, 'EXT'),
   };
   if (seeRequests) result.requested = [...site.hits];
+  if (ids) result.visible = await evaluate(context, `${JSON.stringify(ids)}.filter((id) => document.getElementById(id)?.getClientRects().length)`);
   if (answerDialogs) result.dialogs = answered;
   if (outside && !control) {
     // A link straight to a file, as another app hands it over: a fresh tab with no page behind it.
@@ -265,6 +266,11 @@ add('dllink#allowed-once', 'lock', oneFile, { files: true, bypass: true, clicks:
 // A file link from outside the browser: asked about where locked, saved as usual otherwise.
 add('dllink#outside-strict', 'lock', (r) => r.shown && r.first === 0 && r.second === 1, { noClick: true, outside: true });
 add('dllink#outside-guard', 'guard', (r) => !r.shown && r.first === 1, { noClick: true, outside: true });
+// Floating adverts are taken off the page; a site's own widgets stay.
+for (const mode of ['guard', 'lock']) {
+  add('floatad', mode, (r) => r.visible.length === 0 && r.feed.includes('advert'), { noClick: true, ids: ['bubble', 'trap'] });
+  add('widget', mode, (r) => r.visible.length === 2 && !r.feed.includes('advert'), { noClick: true, ids: ['chat', 'help'] });
+}
 // open() borrowed from javascript: frames, and links the page layer must recognise or cannot see.
 for (const page of ['jsframe', 'jsframehtml']) for (const mode of ['lock', 'guard']) add(page, mode, noTab);
 add('writtenframe', 'lock', noTab);

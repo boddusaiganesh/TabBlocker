@@ -124,6 +124,9 @@ export async function startSite() {
       dlframe: page(`<iframe src="${u('ad', '/dllink')}" style="position:absolute;left:0;top:0;width:400px;height:200px;border:0"></iframe>`),
       // "Check a link": asks for a password, and on load tries a popup and a redirect
       phish: page(`<input type="password" id="secret"><script>window.open('${other}');setTimeout(()=>{location.href='${other}'},600)</script>`),
+      // an ad network's floating box, built the way the real ones are, and a look-alike widget to keep
+      floatad: page(`<button id="go">go</button><script>setTimeout(()=>{for(const full of [false,true]){const d=document.createElement('div');d.id=full?'trap':'bubble';d.style.cssText='position:fixed;z-index:2147483647;'+(full?'inset:0':'left:300px;top:200px;width:200px;height:200px');const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-popups');f.srcdoc='advert';f.style.cssText='width:100%;height:100%;border:0';const w=document.createElement('div');w.append(f);d.append(w);document.documentElement.append(d)}},300)</script>`),
+      widget: page(`<div id="chat" style="position:fixed;right:10px;bottom:10px;z-index:2147483647;width:200px;height:200px"><iframe sandbox="allow-scripts allow-popups" srcdoc="chat"></iframe></div><script>const d=document.createElement('div');d.id='help';d.style.cssText='position:fixed;left:10px;bottom:10px;z-index:2147483647;width:100px;height:100px';d.innerHTML='<iframe src="/landed"></iframe>';document.documentElement.append(d)</script>`),
       // element picker
       picky: page(`<div id="promo" style="position:absolute;left:20px;top:20px;width:200px;height:60px;background:#c33">promo</div>`),
     };

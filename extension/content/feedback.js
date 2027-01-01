@@ -6,7 +6,7 @@
   // Plain names for the note. Content scripts cannot import the shared module.
   const NAMES = {
     'window.open': 'Popup', modal: 'Popup', blank: 'Popunder', link: 'New tab', 'script-click': 'Fake click', form: 'Redirect',
-    redirect: 'Redirect', network: 'Redirect', 'tab-kill': 'New tab', overlay: 'Click layer', unload: 'Leave-page trap',
+    redirect: 'Redirect', network: 'Redirect', 'tab-kill': 'New tab', overlay: 'Click layer', advert: 'Floating advert', unload: 'Leave-page trap',
     blocklist: 'Ad address', clipboard: 'Clipboard command', 'history-trap': 'Back-button trap', notification: 'Notification prompt',
     fullscreen: 'Screen takeover', dialog: 'Dialog loop', download: 'Download'
   };

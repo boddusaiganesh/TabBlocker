@@ -69,6 +69,7 @@ export const METHOD_LABELS = Object.freeze({
   redirect: 'Redirect',
   'tab-kill': 'Forced new tab',
   overlay: 'Invisible click layer',
+  advert: 'Floating advert',
   unload: 'Leave-page trap',
   network: 'Server redirect',
   blocklist: 'Known ad address',
@@ -84,6 +85,7 @@ export const METHOD_LABELS = Object.freeze({
 export const METHOD_WEIGHTS = Object.freeze({
   blank: 30,
   overlay: 30,
+  advert: 15,
   'script-click': 25,
   'tab-kill': 20,
   'window.open': 18,

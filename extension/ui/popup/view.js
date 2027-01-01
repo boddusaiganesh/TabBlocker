@@ -6,7 +6,7 @@ import { METHOD_LABELS } from '../../shared/constants.js';
 const KIND_ICONS = {
   'window.open': 'popup', modal: 'popup', blank: 'popup', link: 'popup', 'tab-kill': 'popup', 'script-click': 'cursor',
   form: 'redirect', redirect: 'redirect', network: 'redirect', unload: 'redirect', 'history-trap': 'redirect',
-  overlay: 'layers', blocklist: 'ban', clipboard: 'clipboard', download: 'download'
+  overlay: 'layers', advert: 'layers', blocklist: 'ban', clipboard: 'clipboard', download: 'download'
 };
 
 const LOCK_STATUS = {
@@ -246,9 +246,10 @@ export function mountPopup(root, bridge) {
 
   function entry(item) {
     const target = item.real || item.url;
-    const web = /^https?:/.test(target);
+    // A removed advert has no address of its own: the entry names the page it was on.
+    const web = item.method !== 'advert' && /^https?:/.test(target);
     // A blocked file is fetched one way only: "Allow next click", then the page's own link.
-    const openable = item.method !== 'download' && /^(https?:|about:blank)/.test(target);
+    const openable = item.method !== 'download' && item.method !== 'advert' && /^(https?:|about:blank)/.test(target);
     const actions = [
       openable && { icon: 'background', label: 'Open in background', run: () => act({ type: 'ui:open', url: target, active: false }) },
       web && openable && { icon: 'here', label: 'Open in this tab', run: () => act({ type: 'ui:here', url: target }) },

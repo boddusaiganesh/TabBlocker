@@ -1,4 +1,4 @@
-// Layer 4: finds and disarms invisible full-screen click-hijack overlays.
+// Layer 4: disarms invisible full-screen click-hijack overlays, and takes floating adverts off the page.
 (() => {
   const TLS = globalThis.TLS;
   if (!TLS || TLS.overlay) return;
@@ -56,6 +56,30 @@
 
   const enabled = () => TLS.policy && TLS.policy.mode !== 'off' && TLS.policy.overlays && !TLS.policy.bypass;
 
+  // An ad network's own layer: added outside <body>, above everything, holding a frame written on the
+  // spot that may open tabs. The box comes from a new random address each time, so its build is what
+  // gives it away.
+  const AD_FRAME = 'iframe[srcdoc][sandbox*="allow-popups"]';
+  function isAdvert(el) {
+    if (el === document.head || el === document.body || el.hasAttribute('data-tablock-ui') || !el.querySelector(AD_FRAME)) return false;
+    const style = getComputedStyle(el);
+    return style.position === 'fixed' && Number(style.zIndex) >= 2147483000;
+  }
+
+  function removeAdverts() {
+    if (!enabled()) return;
+    for (const el of document.documentElement.children) {
+      // The advert's script may put its style back, so this is checked again on every change.
+      if (el.style?.getPropertyValue('display') === 'none' || !isAdvert(el)) continue;
+      el.style.setProperty('display', 'none', 'important');
+      if (neutralized.has(el)) continue;
+      neutralized.add(el);
+      const data = { method: 'advert', url: location.href, allowed: false };
+      TLS.send({ type: 'page:event', ...data });
+      TLS.feedback?.blocked(data);
+    }
+  }
+
   function check(el) {
     const hit = inspect(el);
     if (hit && actionable(hit, TLS.policy.mode)) neutralize(el, hit.link);
@@ -64,6 +88,7 @@
   // Probe what actually sits under strategic points of the viewport: cheap on any page size.
   function sweep() {
     if (!enabled() || !document.body) return;
+    removeAdverts();
     for (const [x, y] of [[0.5, 0.5], [0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]]) {
       document.elementsFromPoint(innerWidth * x, innerHeight * y).slice(0, 4).forEach(check);
     }
@@ -106,7 +131,10 @@
         .slice(0, 40);
     },
     start() {
-      new MutationObserver(schedule).observe(document.documentElement, {
+      new MutationObserver(() => {
+        removeAdverts(); // at once, before it is ever painted
+        schedule();
+      }).observe(document.documentElement, {
         childList: true,
         subtree: true,
         attributes: true,

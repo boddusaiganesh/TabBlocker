@@ -31,7 +31,7 @@ with `xpinstall.signatures.required` set to `false`.
 | 1 Page interception | `main/` | `window.open`, `showModalDialog`, `target=_blank`, synthetic and detached anchor clicks, forms, iframe-borrowed `open`, leave-page traps |
 | 2 Tab killer | `background/guard.js` | Closes forced tabs that slip past the page layer |
 | 3 Domain lock | `main/navigation.js`, `background/network.js` | Navigation API cancel, plus a network rule for server redirects |
-| 4 Overlay neutralizer | `content/overlay.js` | Disarms invisible click-catching layers |
+| 4 Overlay neutralizer | `content/overlay.js` | Disarms invisible click-catching layers; hides ad networks' floating boxes |
 
 ### Modes
 - **Guard** (default, "Balanced"): your clicks on links and the site's own popups work. Popups that

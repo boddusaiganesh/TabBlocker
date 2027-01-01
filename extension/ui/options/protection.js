@@ -45,7 +45,7 @@ export function protection() {
       toggle(data.settings.enabled, 'TabLock enabled', (v) => setSetting('enabled', v)))),
     section('Protection level', 'Start here. Most people never need to change anything below.', levels()),
     section('Popups and new tabs', '', list(
-      flag('blockOverlays', 'Disarm invisible click layers', 'Transparent layers that steal your click.'),
+      flag('blockOverlays', 'Disarm click layers and floating adverts', 'Transparent layers that steal your click, and ad boxes laid over the page.'),
       flag('popupList', 'Block listed popup addresses', 'About 2,500 addresses from EasyList, kept on this device.'),
       flag('adNetworkRules', 'Block known popunder networks', 'A small offline filter list.'),
       advanced(
